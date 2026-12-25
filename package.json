@@ -1,0 +1,24 @@
+{
+  "name": "whyflaky",
+  "version": "1.0.0",
+  "description": "Finds out why a Node.js test fails only sometimes, and proves it",
+  "keywords": ["flaky", "flaky-tests", "race-condition", "testing", "jest", "vitest", "mocha", "debugging"],
+  "homepage": "https://vladimir120307-droid.github.io/whyflaky/",
+  "repository": "github:vladimir120307-droid/whyflaky",
+  "license": "MIT",
+  "author": "Cyber_Lord",
+  "bin": "dist/cli.js",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "tsc",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
