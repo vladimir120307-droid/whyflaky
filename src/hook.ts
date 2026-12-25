@@ -17,7 +17,7 @@ import timersPromises from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import vm from 'node:vm'
-import { threadId, Worker } from 'node:worker_threads'
+import workers from 'node:worker_threads'
 import zlib from 'node:zlib'
 import type { Change, Event, Plan } from './plan'
 
@@ -112,7 +112,7 @@ const counts = new Map<string, number>()
 const open = new Set<Op>()
 let lines: string[] = []
 let written = 0
-const file = path.join(plan.log, `${process.pid}-${threadId}.jsonl`)
+const file = path.join(plan.log, `${process.pid}-${workers.threadId}.jsonl`)
 
 function flush() {
   if (lines.length) appendFileSync(file, lines.join(''))
@@ -452,6 +452,7 @@ function installNetwork() {
     }
   }
   const emit: Fn = net.Server.prototype.emit
+  const requests = new WeakMap<net.Socket, (() => void)[]>()
   for (const type of [net.Server.prototype, http.Server.prototype, https.Server.prototype] as Any[]) {
     type.emit = function (this: Any, event: string, ...args: Any[]) {
       let op: Op | undefined
@@ -459,9 +460,18 @@ function installNetwork() {
         if (event === 'request' || event === 'upgrade') op = begin(event, `${args[0].method} ${args[0].url}`, this[sockets])
         else if (event === 'connection' && !('requestTimeout' in this)) op = begin(event, '', this[sockets])
       }
-      if (!op) return emit.call(this, event, ...args)
-      op.answer += op.late
-      finish(op, () => emit.call(this, event, ...args))
+      // requests on one connection stay in order
+      const queue = event === 'request' ? (requests.get(args[0].socket) ?? []) : []
+      if (!op && !queue.length) return emit.call(this, event, ...args)
+      if (event === 'request') requests.set(args[0].socket, queue)
+      const next = () => queue[0]?.()
+      const hand = () => {
+        emit.call(this, event, ...args)
+        queue.shift()
+        next()
+      }
+      if (op) op.answer += op.late
+      if (queue.push(() => (op ? finish(op, hand) : hand())) === 1) next()
       return true
     }
   }
@@ -488,15 +498,14 @@ function installRest() {
     if (exit) this._handle.onexit = (...args: Any[]) => finish(op, () => exit(...args))
     return result
   })
-  const emit = Worker.prototype.emit
-  Worker.prototype.emit = function (this: Any, event: Any, ...args: Any[]) {
-    const at = event === 'message' || event === 'exit' ? this[sockets] ?? origin.getStore()?.place : undefined
-    const op = at && begin(`worker ${event}`, undefined, at)
-    if (!op) return emit.call(this, event, ...args)
-    op.answer += op.late
-    finish(op, () => emit.call(this, event, ...args))
-    return true
-  }
+  workers.Worker = new Proxy(workers.Worker, {
+    construct(type, args, self) {
+      const at = place()
+      const worker = Reflect.construct(type, args, self)
+      if (at) events(worker, ['message', 'exit'], event => begin(`worker ${event}`, undefined, at))
+      return worker
+    },
+  })
 }
 
 // ---------------------------------------------------------------- the clock and random numbers
