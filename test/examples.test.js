@@ -76,6 +76,13 @@ test('a busy computer', async () => {
   assert.match(f.op, /^setInterval .*busy-computer\.test\.js:7/)
 })
 
+test('a port that every run wants', async () => {
+  const f = await look('same-port', 10)
+  assert.equal(f.reason, 'together')
+  assert.match(f.op, /^port examples\/same-port\.test\.js:8/)
+  assert.equal(f.what, '34127')
+})
+
 test('a test without a flaw', async () => {
   const command = ['node', '--test', 'examples/fine.test.js']
   const lab = new Lab(command, root)

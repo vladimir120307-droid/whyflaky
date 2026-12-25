@@ -105,24 +105,24 @@ async function repeat(times: number, once: boolean, look: (command: string[]) =>
   const lab = new Lab(last.command)
   let broken = false
   try {
-    for (const f of last.findings.filter(f => f.changes.length)) {
+    for (const f of last.findings) {
       const it = f.op ? name(f.op, f.what) : 'it'
       const changes = follow(f.changes, lines, process.cwd())
       if (changes) {
         // the same day as then, also if it was found last week
         for (const c of changes) if (c.do === 'date') c.shift += time - Date.now()
         if (once) return (await lab.run(changes, { show: true })).ok ? 0 : 1
-        lab.jobs = 4
-        const runs = (await lab.all(Array.from({ length: times }, () => changes))).filter(r => r !== undefined)
+        lab.jobs = f.jobs ?? 4
+        const runs = (await lab.all(Array.from({ length: Math.max(times, lab.jobs) }, () => changes))).filter(r => r !== undefined)
         const failed = runs.filter(r => !r.ok)
         const ops = changes.flatMap(c => ('op' in c && c.op && c.do !== 'date' ? [c.op] : []))
         if (failed.length) {
-          console.log(`Still fails: ${failed.length} of ${times} runs. ${failure(failed[0]).message}`)
+          console.log(`Still fails: ${failed.length} of ${runs.length} runs. ${failure(failed[0]).message}`)
           broken = true
           continue
         }
         if (ops.every(op => runs.some(r => r.events.some(e => e.op === op)))) {
-          console.log(`Passes now: ${times} of ${times} runs, with the same change that made it fail ${f.proof.with.failed} of ${f.proof.with.runs} times.`)
+          console.log(`Passes now: ${runs.length} of ${runs.length} runs, ${f.jobs ? `${lab.jobs} at once` : 'with the same change that made it fail'}. Before, ${f.proof.with.failed} of ${f.proof.with.runs} failed.`)
           continue
         }
       }

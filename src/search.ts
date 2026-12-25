@@ -36,6 +36,8 @@ export interface Finding {
   days?: Days
   zone?: string
   numbers?: Numbers
+  /** How many runs at once. */
+  jobs?: number
   message: string
   /** Where the test noticed it. */
   at?: string
@@ -107,7 +109,7 @@ export class Search {
       lab.jobs = 1
       const alone = present(await lab.all(Array.from({ length: 6 }, () => [])))
       const together = this.normal.slice(1).filter(r => !r.ok)
-      if (alone.every(r => r.ok) && together.length > 1) findings.push(this.together(together, jobs, alone))
+      if (alone.every(r => r.ok) && together.length > 1) findings.push(await this.together(together, jobs, alone))
       else lab.jobs = Math.max(1, jobs >> 1)
       this.normal.push(...alone)
     }
@@ -137,8 +139,14 @@ export class Search {
     }
   }
 
-  private together(runs: Run[], jobs: number, alone: Run[]): Finding {
-    return { ...this.base(runs[0]), reason: 'together', changes: [], proof: { with: { failed: runs.length, runs: Math.max(jobs, 6) }, without: count(alone) }, fails: runs[0].events }
+  /** Fails only next to other runs of the same test. What do they all want? */
+  private async together(runs: Run[], jobs: number, alone: Run[]): Promise<Finding> {
+    const [a, b] = await Promise.all([1, 2].map(() => this.lab.run([], { values: true })))
+    const both = a.claims.filter(x => b.claims.some(y => y.op === x.op && y.what === x.what))
+    // a port first, then a file, then a folder
+    const rank = (e: Event) => (e.op.startsWith('port ') ? 0 : both.some(o => o.what!.startsWith(e.what!) && o.what !== e.what) ? 2 : 1)
+    const [claim] = both.sort((x, y) => rank(x) - rank(y))
+    return { ...this.base(runs[0]), reason: 'together', changes: [], jobs, op: claim?.op, what: claim?.what, proof: { with: { failed: runs.length, runs: Math.max(jobs, 6) }, without: count(alone) }, fails: runs[0].events }
   }
 
   base(run: Run) {
@@ -217,6 +225,9 @@ export class Search {
       const slow = [...ops.entries()].filter(([k]) => /^(late|busy) /.test(k)).map(([, f]) => f)
       const other = [...ops.entries()].filter(([k]) => !/^(late|busy|split) |^several$/.test(k)).map(([, f]) => f)
       const rest = [...ops.entries()].filter(([k]) => /^(split |several$)/.test(k)).map(([, f]) => f)
+      // the same cause with another message
+      const [first] = slow[0]?.changes ?? []
+      if (first && 'op' in first && findings.some(f => f.op === first.op)) continue
       const measured: Finding[] = []
       for (const f of slow) {
         if (measured.length === 3 || (measured.length && this.hurry)) break
@@ -324,10 +335,11 @@ export class Search {
     return this.prove(found)
   }
 
-  /** The same failure again? */
+  /** The same failure again? A test that never fails on its own fails because of the change, whatever it says. */
   private same(run: Run) {
     const { kind } = failure(run)
-    return (r?: Run) => !!r && !r.ok && (failure(r).kind === kind || (outOfPatience(r) && outOfPatience(run)))
+    const solid = this.normal.every(r => r.ok)
+    return (r?: Run) => !!r && !r.ok && (solid || failure(r).kind === kind || (outOfPatience(r) && outOfPatience(run)))
   }
 
   /**
@@ -393,7 +405,10 @@ export class Search {
     const of = (plan: Change[]) => count(present(runs.filter((_, i) => plans[i] === plan)))
     const without = present(runs.filter((_, i) => plans[i] !== changes && plans[i] !== restored))
     this.normal.push(...without)
-    return { ...found, proof: { with: of(changes), without: count(without), ...(restored && { restored: of(restored) }) } }
+    // what it says most of the time
+    const failed = present(runs.filter((r, i) => plans[i] === changes && r && !r.ok))
+    const [usual] = [...Map.groupBy(failed, r => failure(r).kind).values()].sort((a, b) => b.length - a.length)
+    return { ...found, ...(usual && { ...this.base(usual[0]), passes: found.passes }), proof: { with: of(changes), without: count(without), ...(restored && { restored: of(restored) }) } }
   }
 }
 

@@ -13,6 +13,8 @@ export interface Run {
   output: string
   /** In the order in which they started. */
   events: Event[]
+  /** Ports and files that the test uses, if it was asked. */
+  claims: Event[]
   /** An error that nobody caught. */
   crash?: string
   ms: number
@@ -22,6 +24,7 @@ export interface Run {
 
 const windows = process.platform === 'win32'
 const hook = path.join(__dirname, 'hook.js')
+const slashes = (file: string) => file.replace(/[\\/]+/g, '/')
 
 export class Lab {
   readonly folder = fs.mkdtempSync(path.join(os.tmpdir(), 'whyflaky-'))
@@ -46,7 +49,7 @@ export class Lab {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       WHYFLAKY_PLAN: planFile,
-      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require "${hook.replaceAll('\\', '/')}"`.trim(),
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require "${slashes(hook)}"`.trim(),
       ...(zone && { TZ: zone.zone }),
       ...(!options.show && { NO_COLOR: '1', FORCE_COLOR: '0' }),
     }
@@ -86,9 +89,10 @@ export class Lab {
         const all = read(log)
         const events = all.filter(e => e.nth)
         const crash = all.find(e => e.op === 'error')?.what?.split('\n')[0]
+        const claims = all.filter(e => !e.nth && /^(port|file) /.test(e.op))
         const memory = all.reduce((sum, e) => sum + (e.op === 'memory' ? Number(e.what) : 0), 0)
         fs.rmSync(log, { recursive: true, force: true, maxRetries: 3 })
-        done({ ok: code === 0 && !hung, hung, output: stripVTControlCharacters(output), events, crash, memory, ms: performance.now() - start })
+        done({ ok: code === 0 && !hung, hung, output: stripVTControlCharacters(output), events, claims, crash, memory, ms: performance.now() - start })
       })
     })
   }
@@ -191,14 +195,24 @@ export function failure(run: Run): { message: string; kind: string; at?: string 
   const found =
     lines.find(l => /^\s*(?:error: |\[?(?:\w*Error|AssertionError)\b[^:]*\]?: )/.test(l) && !/Command failed|test failed$/.test(l)) ??
     lines.find(l => /(?:Error|error|Exception)\b.*: \S/.test(l)) ??
+    ava(lines) ??
     lines.find(l => /^\s*(?:✖|●|×|not ok|\d+\) )/.test(l)) ??
     lines.find(l => l.trim())
   const message = run.hung ? (run.crash ? `${run.crash} (and then the test never ended)` : 'The test never ended.') : plain((found ?? run.crash ?? 'It failed without a message.').trim())
   const kind = message.replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*/g, '<path>').replace(/0x[\da-f]+|\d+(?:\.\d+)?/gi, '#').slice(0, 160)
   // the first line of the project in a stack trace
-  const at = lines.map(l => /(?:\(|at |^\s+)((?:file:\/\/\/?)?(?:[A-Za-z]:[\\/]|\/|[\w.-]+[\\/])[^():]*:\d+):\d+\)?$/.exec(l)?.[1])
-    .find(p => p && !/node_modules|node:internal/.test(p))
+  const at = lines.map(l => /(?:\(|at |› |^\s+)((?:file:\/\/\/?)?(?:[A-Za-z]:[\\/]|\/|[\w.-]+[\\/])[^():]*:\d+):\d+\)?$/.exec(l)?.[1])
+    .find(p => p && !/node_modules|node:internal/.test(p) && !slashes(p).includes(slashes(__dirname)))
   return { message, kind, at }
+}
+
+/** ava writes the name of the test, a piece of the code, and only then what is wrong. */
+function ava(lines: string[]): string | undefined {
+  const from = lines.findIndex(l => /^\s*✘ \[fail\]: /.test(l))
+  if (from < 0) return undefined
+  const title = lines[from].replace(/^\s*✘ \[fail\]: /, '')
+  const [what, value] = lines.slice(from + 1).map(l => l.trim()).filter(l => l && l !== '─' && !title.startsWith(l) && !/^\S+:\d+$|^\d+: /.test(l))
+  return what?.endsWith(':') && value ? `${what} ${value}` : what
 }
 
 /** TAP puts messages into quotes and doubles the backslashes. */

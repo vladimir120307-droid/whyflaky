@@ -30,7 +30,7 @@ export interface Plan {
   /** The folder for the list of events. */
   log: string
   changes: Change[]
-  /** Also write down who reads the clock and who asks for random numbers. */
+  /** Also write down who reads the clock, who asks for random numbers, and which ports and files the test wants. */
   values?: boolean
 }
 

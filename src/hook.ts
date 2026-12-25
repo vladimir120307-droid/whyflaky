@@ -596,9 +596,37 @@ function installValues() {
   }
 }
 
+/** Ports and files that another run of the same test would want as well. */
+function installClaims() {
+  if (!plan.values) return
+  const claim = (kind: string, what: unknown) => {
+    const at = place()
+    if (!at || !what) return
+    lines.push(JSON.stringify({ op: `${kind} ${at}`, nth: 0, start: time(), what: String(what) }) + '\n')
+    flushSoon()
+  }
+  replace(net.Server.prototype, 'listen', original => function (this: Any, ...args) {
+    claim('port', typeof args[0] === 'object' ? args[0]?.port : args[0])
+    return original.apply(this, args)
+  })
+  // the path is the first argument, or the second one
+  const writers = { writeFile: 0, appendFile: 0, truncate: 0, unlink: 0, rm: 0, rmdir: 0, mkdir: 0, rename: 1, copyFile: 1, cp: 1, open: 0 }
+  for (const [name, index] of Object.entries(writers)) {
+    for (const [object, key] of [[fs, name], [fs, `${name}Sync`], [fs.promises, name]] as [Any, string][]) {
+      replace(object, key, original => function (this: Any, ...args) {
+        const target = args[index]
+        const reads = name === 'open' && (typeof args[1] !== 'string' || args[1] === 'r')
+        if (!reads && (typeof target === 'string' || target instanceof URL)) claim('file', target instanceof URL ? fileURLToPath(target) : path.resolve(target))
+        return original.apply(this, args)
+      })
+    }
+  }
+}
+
 installTimers()
 installFiles()
 installNetwork()
 installRest()
 installValues()
+installClaims()
 syncBuiltinESMExports()

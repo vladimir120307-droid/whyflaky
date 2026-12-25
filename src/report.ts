@@ -20,6 +20,7 @@ export function name(op: string, what?: string): string {
     case 'upgrade': return `the upgrade request${of}`
     case 'connect': return `the connection${of}`
     case 'connection': return 'the connection to the server'
+    case 'file': return path.relative(process.cwd(), what!).replaceAll('\\', '/')
     case 'child process': return `the program${of}`
     case 'http.get': case 'http.request': case 'https.get': case 'https.request': return `the answer to${of}`
     default: return /^fs\./.test(kind) && of ? `${kind} of${of}` : kind + of
@@ -68,6 +69,7 @@ export function when(f: Finding): string {
   const last = new Date(to - 1)
   const days = Math.round(span / 86_400_000)
   if (midnight(a) && midnight(b)) {
+    if (again.last && days === 1) return 'on the last day of a month'
     if (again.month && b.getDate() === 1) return days === 1 ? `on the ${ordinal(a.getDate())} of a month` : `from the ${ordinal(a.getDate())} of a month to its end`
     if (again.week && days < 7) {
       const day = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'long' })
@@ -106,7 +108,7 @@ export function story(f: Finding): string {
       if (n.range) return `The test fails when Math.random() is between ${+n.range[0].toPrecision(3)} and ${+n.range[1].toPrecision(3)}. That is ${share(n.share)} of all numbers.`
       return `The test fails for some random numbers, for example ${+n.example.toPrecision(6)}. ${n.share ? `That is about ${share(n.share)} of them.` : 'They are very rare.'}`
     }
-    case 'together': return 'The test fails when it runs several times at once. The runs share something: a port, a file or a database.'
+    case 'together': return `The test fails when it runs several times at once. ${!f.op ? 'The runs share something: a port, a file or a database.' : kindOf(f.op) === 'port' ? `All of them want the port ${f.what}.` : `All of them write to ${name(f.op, f.what)}.`}`
     case 'several': return `The test fails when ${f.changes.length} things are slower at the same time.`
   }
 }
@@ -172,6 +174,6 @@ export function report(result: Result, cwd: string, color: boolean): string {
     const { proof } = f
     lines.push('', `    Proof: ${of(proof.with)} runs fail like this, ${of(proof.without)} without it${proof.restored ? `, ${of(proof.restored)} if the other one waits too` : ''}.`, '')
   })
-  if (result.findings.some(f => f.changes.length)) lines.push(dim('Fixed it? "whyflaky again" repeats exactly this and tells you.'), '')
+  lines.push(dim('Fixed it? "whyflaky again" repeats exactly this and tells you.'), '')
   return lines.join('\n')
 }

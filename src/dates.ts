@@ -7,7 +7,8 @@ export interface Days {
   from: number
   /** The first moment that is fine again. Missing if it stays broken. */
   to?: number
-  again: { day: boolean; week: boolean; month: boolean; year: boolean }
+  /** `last` is the last day of every month. */
+  again: { day: boolean; week: boolean; month: boolean; last: boolean; year: boolean }
   /** Other days on which it failed too. */
   others: number[]
 }
@@ -84,6 +85,8 @@ export async function findDates(search: Search, readers: string[]): Promise<Find
     const single = await lab.all(readers.slice(0, 12).map(op => at(times[bad], op)))
     const op = readers.find((_, i) => fails(single[i]))
     const middleTime = middle.getTime()
+    const isLast = (t: number) => new Date(t + DAY).getDate() === 1
+    const lastDays = times.flatMap((t, i) => (isLast(t) && new Date(t).getHours() === 12 ? [fails(runs[i])] : []))
     const found = {
       ...search.base(run),
       reason: 'date',
@@ -93,7 +96,7 @@ export async function findDates(search: Search, readers: string[]): Promise<Find
       days: {
         from,
         to,
-        again: { day: day && other, week, month: thisMonth && start, year },
+        again: { day: day && other, week, month: thisMonth && start, last: isLast(middleTime) && lastDays.every(Boolean), year },
         others: times.filter((t, i) => fails(runs[i]) && (t < from || t > (to ?? 0))),
       },
       fails: run.events,
