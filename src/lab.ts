@@ -119,9 +119,19 @@ function read(folder: string): Event[] {
   const events: Event[] = []
   for (const name of fs.readdirSync(folder)) {
     if (!name.endsWith('.jsonl')) continue
+    const open = new Map<string, Event>()
     for (const line of fs.readFileSync(path.join(folder, name), 'utf8').split('\n')) {
       try {
-        if (line) events.push(JSON.parse(line))
+        if (!line) continue
+        const event: Event = JSON.parse(line)
+        const key = `${event.op} #${event.nth}`
+        // the first line says that it began, the second one that it ended
+        const begun = event.nth && open.get(key)
+        if (begun) begun.end = event.end
+        else {
+          open.set(key, event)
+          events.push(event)
+        }
       } catch {
         // the process was stopped in the middle of the line
       }
@@ -171,17 +181,30 @@ export function failure(run: Run): { message: string; kind: string; at?: string 
     const [a = '', b] = lines.slice(block + 1, block + 8).map(l => l.trim()).filter(Boolean)
     lines[block] = `error: ${a}${a.endsWith(':') && b ? ` ${b}` : ''}`
   }
+  // jest writes the name of the test first, and what it expected below
+  const jest = lines.findIndex(l => /^\s*● /.test(l))
+  if (jest >= 0) {
+    const [what, ...more] = lines.slice(jest + 1).map(l => l.trim()).filter(Boolean)
+    const values = more.slice(0, 6).filter(l => /^(Expected|Received)\b.*: /.test(l)).map(l => l.replace(/: +/, ': '))
+    if (what) lines[jest] = `error: ${[what, ...values].join(' ')}`
+  }
   const found =
     lines.find(l => /^\s*(?:error: |\[?(?:\w*Error|AssertionError)\b[^:]*\]?: )/.test(l) && !/Command failed|test failed$/.test(l)) ??
     lines.find(l => /(?:Error|error|Exception)\b.*: \S/.test(l)) ??
     lines.find(l => /^\s*(?:✖|●|×|not ok|\d+\) )/.test(l)) ??
     lines.find(l => l.trim())
-  const message = run.hung ? (run.crash ? `${run.crash} (and then the test never ended)` : 'The test never ended.') : (found ?? run.crash ?? 'It failed without a message.').trim().replace(/^error: ['"|]?-?|['"]$/g, '')
+  const message = run.hung ? (run.crash ? `${run.crash} (and then the test never ended)` : 'The test never ended.') : plain((found ?? run.crash ?? 'It failed without a message.').trim())
   const kind = message.replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*/g, '<path>').replace(/0x[\da-f]+|\d+(?:\.\d+)?/gi, '#').slice(0, 160)
   // the first line of the project in a stack trace
   const at = lines.map(l => /(?:\(|at |^\s+)((?:file:\/\/\/?)?(?:[A-Za-z]:[\\/]|\/|[\w.-]+[\\/])[^():]*:\d+):\d+\)?$/.exec(l)?.[1])
     .find(p => p && !/node_modules|node:internal/.test(p))
   return { message, kind, at }
+}
+
+/** TAP puts messages into quotes and doubles the backslashes. */
+function plain(message: string): string {
+  const [, quote, text] = /^error: (['"])(.*)\1$/.exec(message) ?? []
+  return quote ? text.replaceAll('\\\\', '\\') : message.replace(/^error: (?:\|-?)?/, '')
 }
 
 /** The test runner lost its patience. That says little about the reason. */

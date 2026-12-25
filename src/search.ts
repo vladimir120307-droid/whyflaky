@@ -71,6 +71,8 @@ export const kindOf = (op: string) => op.replace(/ (?:\S+:\d+:\d+)(?: < .*)?$/, 
 export const placesOf = (op: string) => op.slice(kindOf(op).length + 1).split(' < ')
 /** Steps inside Node. Your own call says more. */
 const isInner = (op: string) => /^(data|connect|connection|upgrade|request|dns\.\w+|file\.\w+|worker \w+) /.test(op)
+/** Started by a package, without any line of yours. */
+const isForeign = (op: string) => placesOf(op).every(p => p.startsWith('node_modules/'))
 const isTimer = (op: string) => /^set(Timeout|Interval|Immediate) /.test(op)
 const id = (e: { op: string; nth: number }) => `${e.op} #${e.nth}`
 const median = (list: number[]) => list.sort((a, b) => a - b)[list.length >> 1] ?? 0
@@ -114,10 +116,10 @@ export class Search {
     this.until = performance.now() + options.time * 1000
     const failing = await this.disturb()
     findings.push(...(await this.explain(failing)))
-    // the failure that everybody knows is explained
-    if (findings.some(f => f.seen && f.proof.with.failed === f.proof.with.runs)) return this.result(findings)
+    // the failure that everybody knows is explained, or there is no time left
+    if (findings.some(f => f.seen && f.proof.with.failed === f.proof.with.runs) || (findings.length && this.hurry)) return this.result(findings)
     const values = await lab.run([], { values: true })
-    const readers = (kind: string) => [...new Set(values.events.filter(e => kindOf(e.op) === kind).map(e => e.op))]
+    const readers = (kind: string) => [...new Set(values.events.filter(e => kindOf(e.op) === kind && !isForeign(e.op)).map(e => e.op))]
     if (readers('Date').length) findings.push(...(await findDates(this, readers('Date'))).filter(f => convincing(f.proof)))
     if (readers('Math.random').length) findings.push(...(await findNumbers(this)).filter(f => convincing(f.proof)))
     return this.result(findings)
@@ -141,23 +143,35 @@ export class Search {
 
   base(run: Run) {
     const { message, kind, at } = failure(run)
-    return { message, kind, at, seen: this.normal.some(r => !r.ok && failure(r).kind === kind), passes: this.normal.find(r => r.ok)!.events }
+    return { message, kind, at, seen: this.normal.some(r => !r.ok && failure(r).kind === kind), passes: this.typical.events }
+  }
+
+  /** The passing run that shows most. A process that is stopped early does not get to write everything down. */
+  get typical(): Run {
+    const size = (r: Run) => new Set(r.events.filter(e => e.end).map(id)).size
+    return this.normal.filter(r => r.ok).reduce((best, r) => (size(r) > size(best) ? r : best))
   }
 
   get timeLeft() {
     return this.until - performance.now()
   }
 
+  /** Explaining may take as long again as looking. After that it has to be quick and rough. */
+  private get hurry() {
+    return this.timeLeft < -this.options.time * 1000
+  }
+
   // ---------------------------------------------------------------- finding something that makes it fail
 
   /** Every operation on its own, a bit slower than usual, and a few things that concern all of them. */
   private async disturb(): Promise<{ changes: Change[]; run: Run }[]> {
-    const { events } = this.normal.find(r => r.ok)!
+    const { events } = this.typical
     const ops = new Map<string, number>()
     for (const e of events) ops.set(e.op, Math.max(ops.get(e.op) ?? 0, e.nth))
     // operations that happen often get less, so that the test does not run out of time
     const share = (op: string, ms: number) => Math.max(2, Math.round(Math.min(ms, 3000 / ops.get(op)!)))
-    const names = [...ops.keys()]
+    // your own code first, then the packages
+    const names = [...ops.keys()].sort((a, b) => Number(isForeign(a)) - Number(isForeign(b)))
     const work = names.filter(op => !isTimer(op))
     const plans: Change[][] = [[{ do: 'early' }], [{ do: 'timers', times: 4 }]]
     if (work.some(op => op.startsWith('fs.readdir '))) for (const seed of [0, 1, 2]) plans.push([{ do: 'list', seed }])
@@ -192,6 +206,7 @@ export class Search {
       Number(seen(b)) - Number(seen(a)) || Number(outOfPatience(x[0].run)) - Number(outOfPatience(y[0].run)) || y.length - x.length)
     const findings: Finding[] = []
     for (const [kind, list] of order.slice(0, 4)) {
+      if (findings.length && this.hurry) break
       // every operation once, with the smallest delay that was enough
       const ops = new Map<string, { changes: Change[]; run: Run }>()
       for (const f of list.sort((a, b) => size(a.changes) - size(b.changes))) {
@@ -204,7 +219,7 @@ export class Search {
       const rest = [...ops.entries()].filter(([k]) => /^(split |several$)/.test(k)).map(([, f]) => f)
       const measured: Finding[] = []
       for (const f of slow) {
-        if (measured.length === 3) break
+        if (measured.length === 3 || (measured.length && this.hurry)) break
         this.options.say(`Looking for the smallest cause of "${kind.slice(0, 40)}"`)
         const found = await this.measure(f.changes, f.run)
         if (found) measured.push(found)
@@ -252,7 +267,7 @@ export class Search {
       return { ...found, reason: 'order', op: list?.op, nth: 1, what: list?.what }
     }
     let single = c as Single
-    const { events } = this.normal.find(r => r.ok)!
+    const { events } = this.typical
     const mine = events.filter(e => e.op === single.op)
     if (mine.length > 1) {
       const tries = mine.slice(0, 12).map(e => ({ ...single, nth: e.nth, ...('ms' in single && { ms: Math.max(single.ms, 40) }) }))
@@ -273,7 +288,7 @@ export class Search {
 
     let pass = 0
     let fail = single.ms
-    for (let round = 0; round < 6 && fail - pass > Math.max(1, fail * 0.05); round++) {
+    for (let round = 0; round < 6 && fail - pass > Math.max(1, fail * (this.hurry ? 0.3 : 0.05)); round++) {
       const steps = Math.max(1, Math.min(lab.jobs, 7))
       const grid = Array.from({ length: steps }, (_, i) => pass + ((fail - pass) * (i + 1)) / (steps + 1))
       const runs = await lab.all(grid.map(ms => [{ ...single, ms } as Change]))
@@ -339,7 +354,7 @@ export class Search {
     // two of a kind are the easiest to understand
     const rank = (r: Rival) => (kindOf(r.op) === kindOf(change.op) && r.point === 'end' ? 0 : isTimer(r.op) ? 1 : isInner(r.op) ? 3 : 2)
     rivals.sort((a, b) => rank(a) - rank(b) || a.gap - b.gap)
-    const tries = [...new Map(rivals.map(r => [id(r), r])).values()].slice(0, 10)
+    const tries = [...new Map(rivals.map(r => [id(r), r])).values()].slice(0, this.hurry ? 4 : 10)
     const runs = await this.lab.all(tries.map(r => [change, { do: 'late', op: r.op, nth: r.nth, ms: change.ms * 2 } as Change]))
     for (const [i, r] of tries.entries()) {
       if (!runs[i]?.ok) continue
@@ -352,7 +367,7 @@ export class Search {
   /** Everything else was faster than a timer. Which one? */
   private async fast(found: Finding, times: number, fails: (r?: Run) => boolean): Promise<Finding> {
     found.reason = 'fast'
-    const { events } = this.normal.find(r => r.ok)!
+    const { events } = this.typical
     const timers = events.filter(e => isTimer(e.op) && e.end).slice(0, 24)
     const tries = timers.map(e => ({ do: 'late' as const, op: e.op, nth: e.nth, ms: Math.max(30, Number(e.what ?? 1) * (times - 1)) }))
     const runs = await this.lab.all(tries.map(t => [t]))
@@ -364,7 +379,7 @@ export class Search {
 
   /** Several runs with the cause, without it, and with the order restored. */
   async prove(found: Finding): Promise<Finding> {
-    const { proofs } = this.options
+    const proofs = this.hurry ? Math.ceil(this.options.proofs / 2) : this.options.proofs
     const jobs = this.lab.jobs
     this.lab.jobs = Math.max(1, Math.ceil(jobs / 2))
     const { rival, changes } = found

@@ -127,7 +127,7 @@ async function repeat(times: number, once: boolean, look: (command: string[]) =>
         }
       }
       // the operation is gone, and what replaced it may have the same flaw
-      console.log(`${it.replace(/^the /, 'The ')} is gone or its line has changed${f.op ? ` (it was ${placeOf(f.op)})` : ''}. Looking again from the start.`)
+      console.log(`${it.replace(/^the /, 'The ')} is gone or its line has changed${f.op ? ` (it was ${placeOf(f.op, f.what, process.cwd())})` : ''}. Looking again from the start.`)
       lab.close()
       return await look(last.command)
     }

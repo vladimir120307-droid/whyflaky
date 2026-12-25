@@ -43,7 +43,8 @@ interface Origin {
 
 const wait = setTimeout
 const now = performance.now.bind(performance)
-const { appendFileSync, readFileSync } = fs
+const soon = setImmediate
+const { openSync, readFileSync, writeSync } = fs
 const origin = new AsyncLocalStorage<Origin | undefined>()
 const plan: Plan = JSON.parse(readFileSync(process.env.WHYFLAKY_PLAN!, 'utf8'))
 const changes = new Map<string, Extract<Change, { op: string }>[]>()
@@ -109,20 +110,33 @@ function place(own = false): string | null {
 // ---------------------------------------------------------------- what happened
 
 const counts = new Map<string, number>()
-const open = new Set<Op>()
 let lines: string[] = []
 let written = 0
 const file = path.join(plan.log, `${process.pid}-${workers.threadId}.jsonl`)
 
+/** Begun, but not written down yet. */
+const fresh = new Set<Op>()
+let planned = false
+let log: number | undefined
+
+// at once, because some test runners stop their processes without a warning
 function flush() {
-  if (lines.length) appendFileSync(file, lines.join(''))
+  planned = false
+  for (const op of fresh) note(op)
+  if (lines.length) writeSync((log ??= openSync(file, 'a')), lines.join(''))
   lines = []
 }
 
+function flushSoon() {
+  if (!planned) soon(flush).unref()
+  planned = true
+}
+
+/** With its end if there is one. A line with an end takes the place of the one without. */
 function note(op: Op, end?: number) {
-  if (++written > 20000) return
+  fresh.delete(op)
+  if (++written > 40000) return
   const { op: name, nth, start, what } = op
-  if (!lines.length) wait(flush, 20).unref()
   lines.push(JSON.stringify({ op: name, nth, start, end, what }) + '\n')
 }
 
@@ -132,7 +146,6 @@ process.on('uncaughtExceptionMonitor', error => {
   flush()
 })
 process.on('exit', () => {
-  for (const op of open) note(op)
   lines.push(JSON.stringify({ op: 'memory', nth: 0, start: time(), what: String(process.memoryUsage.rss()) }) + '\n')
   flush()
 })
@@ -151,7 +164,8 @@ function begin(kind: string, what?: unknown, at: string | null = place()): Op | 
     if (c.do === 'late' || c.do === 'answer' || c.do === 'busy') op[c.do] = c.ms
     if (c.do === 'split') op.split = c.at
   }
-  open.add(op)
+  fresh.add(op)
+  flushSoon()
   return op
 }
 
@@ -166,8 +180,8 @@ function finish(op: Op, hand: () => void) {
     return
   }
   if (op.busy) Atomics.wait(cell, 0, 0, op.busy)
-  open.delete(op)
   note(op, time())
+  flushSoon()
   origin.run(op.outer, hand)
 }
 
@@ -446,7 +460,6 @@ function installNetwork() {
           first = false
           return op
         })
-        request.once('close', () => open.delete(op))
         return request
       })
     }

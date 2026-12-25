@@ -26,8 +26,13 @@ export function name(op: string, what?: string): string {
   }
 }
 
-/** The line that says most: the one in your code that is closest to the test, unless the operation itself is there. */
-export const placeOf = (op: string) => placesOf(op).at(kindOf(op).startsWith('set') ? -1 : 0)!.replace(/:\d+$/, '')
+/** The line that says most: where the operation is, but for a timer the line that names the time, like `sleep(50)`. */
+export function placeOf(op: string, what: string | undefined, cwd: string): string {
+  const places = placesOf(op).map(p => p.replace(/:\d+$/, ''))
+  if (!kindOf(op).startsWith('set')) return places[0]
+  const number = new RegExp(`\\b${what}\\b`)
+  return places.find(p => what && number.test(code(p, cwd)?.replaceAll('_', '') ?? '')) ?? places.at(-1)!
+}
 
 function code(place: string, cwd: string): string | undefined {
   const m = /^(.*):(\d+)$/.exec(place)!
@@ -143,17 +148,17 @@ export function report(result: Result, cwd: string, color: boolean): string {
     lines.push(bold('No reason found.'), 'The test passed with slow files, slow answers, a busy computer, other days and other random numbers.', '')
     return lines.join('\n')
   }
-  const line = (op: string, index?: number) => {
-    const place = index === undefined ? placeOf(op) : placesOf(op).at(index)!.replace(/:\d+$/, '')
+  const line = (place: string) => {
     const text = code(place, cwd)
     return `    ${yellow(place)}${text ? `  ${text.slice(0, 100)}` : ''}`
   }
   result.findings.forEach((f, i) => {
     lines.push(bold(`${result.findings.length > 1 ? `${i + 1}. ` : ''}${story(f)}`), '')
-    const ops = f.reason === 'several' ? f.changes.flatMap(c => ('op' in c && c.op ? [c.op] : [])) : [f.op, f.rival?.op].filter(o => o !== undefined)
+    const ops: [string | undefined, string?][] = f.reason === 'several' ? f.changes.map(c => ['op' in c ? c.op : undefined]) : [[f.op, f.what], [f.rival?.op, f.rival?.what]]
+    const places = ops.flatMap(([op, what]) => (op ? [[placeOf(op, what, cwd), placesOf(op).at(-1)!.replace(/:\d+$/, '')]] : []))
     // the same line twice says nothing: then the lines that called it, too
-    const twins = new Set(ops.map(placeOf)).size < ops.length
-    lines.push(...new Set(ops.flatMap(op => [line(op), ...(twins && placesOf(op).length > 1 ? [line(op, -1)] : [])])))
+    const twins = new Set(places.map(([p]) => p)).size < places.length
+    lines.push(...[...new Set(places.flatMap(([p, caller]) => (twins ? [p, caller] : [p])))].map(line))
     if (f.op || f.changes.length > 1) lines.push('')
     const [a, b] = [lanes(f, f.passes), lanes(f, f.fails)]
     if (a && b && f.op && f.rival) {
