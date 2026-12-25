@@ -166,9 +166,9 @@ function resolve([name, ...args]: string[], cwd: string): [string, string[], boo
 export function failure(run: Run): { message: string; kind: string; at?: string } {
   const lines = run.output.split('\n').map(l => l.replace(/\s+$/, ''))
   // a message over several lines, the way TAP writes it
-  const block = lines.findIndex(l => /^\s*error: [|>]-?$/.test(l) && lines[lines.indexOf(l) + 1]?.trim())
+  const block = lines.findIndex(l => /^\s*error: [|>]-?$/.test(l))
   if (block >= 0) {
-    const [a, b] = lines.slice(block + 1, block + 5).map(l => l.trim()).filter(Boolean)
+    const [a = '', b] = lines.slice(block + 1, block + 8).map(l => l.trim()).filter(Boolean)
     lines[block] = `error: ${a}${a.endsWith(':') && b ? ` ${b}` : ''}`
   }
   const found =

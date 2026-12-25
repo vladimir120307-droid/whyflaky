@@ -118,8 +118,8 @@ export class Search {
     if (findings.some(f => f.seen && f.proof.with.failed === f.proof.with.runs)) return this.result(findings)
     const values = await lab.run([], { values: true })
     const readers = (kind: string) => [...new Set(values.events.filter(e => kindOf(e.op) === kind).map(e => e.op))]
-    if (readers('Date').length) findings.push(...(await findDates(this, readers('Date'))))
-    if (values.events.some(e => /^Math\.random /.test(e.op))) findings.push(...(await findNumbers(this)))
+    if (readers('Date').length) findings.push(...(await findDates(this, readers('Date'))).filter(f => convincing(f.proof)))
+    if (readers('Math.random').length) findings.push(...(await findNumbers(this)).filter(f => convincing(f.proof)))
     return this.result(findings)
   }
 

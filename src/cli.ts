@@ -5,8 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { Lab, failure } from './lab'
-import { report } from './report'
-import { Search, type Result } from './search'
+import { follow, remember, type Lines } from './moved'
+import { name, placeOf, report } from './report'
+import { Search, type Options, type Result } from './search'
 
 const HELP = `Finds out why a test fails only sometimes.
 
@@ -25,6 +26,14 @@ until the test fails. Then it looks for the smallest reason and proves it.
   --proofs 10               how many runs every reason has to survive
   --json                    for other programs
 `
+
+/** What `whyflaky again` needs to know. */
+interface Memory {
+  result: Result
+  /** When it was found. */
+  time: number
+  lines: Lines
+}
 
 /** Where the last result is kept, one for every project. */
 const memory = path.join(os.tmpdir(), `whyflaky-${createHash('sha1').update(process.cwd()).digest('hex').slice(0, 12)}.json`)
@@ -52,10 +61,13 @@ async function main(): Promise<number> {
     console.log(HELP)
     return values.help ? 0 : 2
   }
-  if (again) return repeat(Number(values.proofs), !!values.once)
+  const look = (command: string[]) => search(command, { time: Number(values.time), jobs: values.jobs ? Number(values.jobs) : undefined, proofs: Number(values.proofs) }, !!values.json)
+  return again ? repeat(Number(values.proofs), !!values.once, look) : look(command)
+}
 
+async function search(command: string[], options: Omit<Options, 'say'>, json: boolean): Promise<number> {
   const lab = new Lab(command)
-  const live = process.stderr.isTTY && !values.json
+  const live = process.stderr.isTTY && !json
   const clear = () => live && process.stderr.write('\r\x1b[K')
   const stop = () => {
     clear()
@@ -66,17 +78,17 @@ async function main(): Promise<number> {
   process.on('SIGTERM', stop)
   try {
     const result = await new Search(lab, command, {
-      time: Number(values.time),
-      jobs: values.jobs ? Number(values.jobs) : undefined,
-      proofs: Number(values.proofs),
+      ...options,
       say: (text, done, of) => {
         clear()
         if (live) process.stderr.write(`${text}${of ? ` ${done} of ${of}` : ''} \u2026`)
       },
     }).find()
     clear()
-    fs.writeFileSync(memory, JSON.stringify(result))
-    console.log(values.json ? JSON.stringify(result, null, 2) : report(result, process.cwd(), !!process.stdout.isTTY && !process.env.NO_COLOR))
+    const cwd = process.cwd()
+    const kept: Memory = { result, time: Date.now(), lines: remember(result.findings.flatMap(f => f.changes), cwd) }
+    fs.writeFileSync(memory, JSON.stringify(kept))
+    console.log(json ? JSON.stringify(result, null, 2) : report(result, cwd, !!process.stdout.isTTY && !process.env.NO_COLOR))
     return result.findings.length || result.always ? 1 : 0
   } finally {
     lab.close()
@@ -84,23 +96,40 @@ async function main(): Promise<number> {
 }
 
 /** Does it still fail? */
-async function repeat(times: number, once: boolean): Promise<number> {
+async function repeat(times: number, once: boolean, look: (command: string[]) => Promise<number>): Promise<number> {
   if (!fs.existsSync(memory)) {
     console.error('Nothing was found here yet. Start with: whyflaky <your test command>')
     return 2
   }
-  const last: Result = JSON.parse(fs.readFileSync(memory, 'utf8'))
+  const { result: last, time, lines }: Memory = JSON.parse(fs.readFileSync(memory, 'utf8'))
   const lab = new Lab(last.command)
+  let broken = false
   try {
-    let broken = 0
     for (const f of last.findings.filter(f => f.changes.length)) {
-      // the lines may have moved since then
-      if (once) return (await lab.run(f.changes, { show: true })).ok ? 0 : 1
-      lab.jobs = 4
-      const runs = await lab.all(Array.from({ length: times }, () => f.changes))
-      const failed = runs.filter(r => r && !r.ok)
-      console.log(`${failed.length ? 'Still fails' : 'Passes now'}: ${failed.length} of ${times} runs failed.${failed[0] ? ` ${failure(failed[0]).message}` : ''}`)
-      if (failed.length) broken++
+      const it = f.op ? name(f.op, f.what) : 'it'
+      const changes = follow(f.changes, lines, process.cwd())
+      if (changes) {
+        // the same day as then, also if it was found last week
+        for (const c of changes) if (c.do === 'date') c.shift += time - Date.now()
+        if (once) return (await lab.run(changes, { show: true })).ok ? 0 : 1
+        lab.jobs = 4
+        const runs = (await lab.all(Array.from({ length: times }, () => changes))).filter(r => r !== undefined)
+        const failed = runs.filter(r => !r.ok)
+        const ops = changes.flatMap(c => ('op' in c && c.op && c.do !== 'date' ? [c.op] : []))
+        if (failed.length) {
+          console.log(`Still fails: ${failed.length} of ${times} runs. ${failure(failed[0]).message}`)
+          broken = true
+          continue
+        }
+        if (ops.every(op => runs.some(r => r.events.some(e => e.op === op)))) {
+          console.log(`Passes now: ${times} of ${times} runs, with the same change that made it fail ${f.proof.with.failed} of ${f.proof.with.runs} times.`)
+          continue
+        }
+      }
+      // the operation is gone, and what replaced it may have the same flaw
+      console.log(`${it.replace(/^the /, 'The ')} is gone or its line has changed${f.op ? ` (it was ${placeOf(f.op)})` : ''}. Looking again from the start.`)
+      lab.close()
+      return await look(last.command)
     }
     return broken ? 1 : 0
   } finally {
