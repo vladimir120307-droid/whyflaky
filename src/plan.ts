@@ -12,8 +12,8 @@ export type Change =
   | { do: 'answer'; op: string; nth?: number; ms: number }
   /** The computer is busy with something else just before the answer is handled. */
   | { do: 'busy'; op: string; nth?: number; ms: number }
-  /** Data arrives in two pieces. */
-  | { do: 'split'; op: string; nth?: number }
+  /** Data arrives in two pieces, cut in the middle or between the head and the body of an HTTP message. */
+  | { do: 'split'; op: string; nth?: number; at: 'middle' | 'body' }
   /** A folder is listed in another order. */
   | { do: 'list'; op?: string; seed: number }
   /** All timers take this many times longer, which means that everything else is faster. */

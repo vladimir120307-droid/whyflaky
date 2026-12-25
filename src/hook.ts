@@ -32,7 +32,7 @@ interface Op extends Event {
   late: number
   answer: number
   busy: number
-  split: boolean
+  split?: 'middle' | 'body'
 }
 
 /** Which line of the tests everything that happens now goes back to. `inside` hides the single steps of a longer operation. */
@@ -133,6 +133,7 @@ process.on('uncaughtExceptionMonitor', error => {
 })
 process.on('exit', () => {
   for (const op of open) note(op)
+  lines.push(JSON.stringify({ op: 'memory', nth: 0, start: time(), what: String(process.memoryUsage.rss()) }) + '\n')
   flush()
 })
 
@@ -143,12 +144,12 @@ function begin(kind: string, what?: unknown, at: string | null = place()): Op | 
   const name = `${kind} ${at}`
   const nth = (counts.get(name) ?? 0) + 1
   counts.set(name, nth)
-  const op: Op = { op: name, nth, start: time(), place: at, late: 0, answer: 0, busy: 0, split: false, outer: origin.getStore() }
+  const op: Op = { op: name, nth, start: time(), place: at, late: 0, answer: 0, busy: 0, outer: origin.getStore() }
   if (what !== undefined && what !== '') op.what = String(what).slice(0, 120)
   for (const c of changes.get(name) ?? []) {
     if ('nth' in c && c.nth !== undefined && c.nth !== nth) continue
     if (c.do === 'late' || c.do === 'answer' || c.do === 'busy') op[c.do] = c.ms
-    if (c.do === 'split') op.split = true
+    if (c.do === 'split') op.split = c.at
   }
   open.add(op)
   return op
@@ -400,7 +401,8 @@ function installNetwork() {
     const op = at && chunk?.length ? begin('data', from, at) : undefined
     const queue = waiting.get(this) ?? []
     if (!op && !queue.length) return push.call(this, chunk, encoding)
-    const pieces = op?.split && chunk.length > 1 ? [chunk.subarray(0, chunk.length >> 1), chunk.subarray(chunk.length >> 1)] : [chunk]
+    const cut = !op?.split ? 0 : op.split === 'middle' ? chunk.length >> 1 : Buffer.from(chunk).indexOf('\r\n\r\n') + 4
+    const pieces = cut > 3 || (cut && op?.split === 'middle') ? [chunk.subarray(0, cut), chunk.subarray(cut)].filter(p => p.length) : [chunk]
     if (op) op.answer += op.late
     if (op && !op.answer && !op.split && !queue.length) {
       let more = true
@@ -422,7 +424,7 @@ function installNetwork() {
     queue.push(() => {
       const run = () => {
         hand(pieces[0], pieces.length === 1)
-        if (pieces.length > 1) wait(() => hand(pieces[1], true), 5)
+        if (pieces.length > 1) wait(() => hand(pieces[1], true), 20)
       }
       if (op) finish(op, run)
       else run()

@@ -94,7 +94,7 @@ export class Search {
     }
 
     // several at the same time, if there is room and if they do not get in each other's way
-    const room = Math.min(os.availableParallelism() / 2, os.freemem() / 400e6, 12)
+    const room = Math.min(os.availableParallelism() / 2, (os.freemem() * 0.6) / Math.max(first.memory, 60e6), 12)
     lab.jobs = Math.max(1, Math.floor(options.jobs ?? room))
     const findings: Finding[] = []
     this.normal.push(...present(await lab.all(Array.from({ length: Math.max(lab.jobs, 6) }, () => []))))
@@ -161,7 +161,7 @@ export class Search {
     for (const ms of [300, 40]) {
       for (const op of work) plans.push([{ do: 'late', op, ms: share(op, ms) }])
       for (const op of names) plans.push([{ do: 'busy', op, ms: share(op, ms) }])
-      if (ms === 300) for (const op of work) if (/^data /.test(op)) plans.push([{ do: 'split', op }])
+      if (ms === 300) for (const op of work) if (/^data /.test(op)) plans.push([{ do: 'split', op, at: 'middle' }], [{ do: 'split', op, at: 'body' }])
     }
     for (const op of work) if (/^(fs|file|crypto|zlib|dns)\./.test(op)) plans.push([{ do: 'answer', op, ms: share(op, 300) }])
     for (let i = 0; i < Math.min(12, work.length - 1); i++) {
@@ -209,7 +209,7 @@ export class Search {
       let explained = false
       for (const f of measured.sort((a, b) => cost(a) - cost(b))) {
         const found = await this.complete(f)
-        if (found.proof.with.failed * 2 <= found.proof.with.runs || found.proof.with.failed <= found.proof.without.failed) continue
+        if (!convincing(found.proof)) continue
         findings.push(found)
         explained = true
         break
@@ -219,7 +219,7 @@ export class Search {
         const found = await this.measure(f.changes, f.run)
         if (found) {
           const proven = await this.complete(found)
-          if (proven.proof.with.failed > proven.proof.without.failed) {
+          if (convincing(proven.proof)) {
             findings.push(proven)
             break
           }
@@ -379,5 +379,6 @@ export class Search {
   }
 }
 
+const convincing = ({ with: a, without: b }: Finding['proof']) => a.failed / a.runs >= 0.7 && a.failed / a.runs - b.failed / b.runs >= 0.5
 export const present = <T>(list: (T | undefined)[]): T[] => list.filter((x): x is T => x !== undefined)
 export const count = (runs: Run[]): Count => ({ failed: runs.filter(r => !r.ok).length, runs: runs.length })

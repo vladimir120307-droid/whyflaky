@@ -13,7 +13,11 @@ export interface Run {
   output: string
   /** In the order in which they started. */
   events: Event[]
+  /** An error that nobody caught. */
+  crash?: string
   ms: number
+  /** In bytes, all processes together. */
+  memory: number
 }
 
 const windows = process.platform === 'win32'
@@ -46,6 +50,8 @@ export class Lab {
       ...(zone && { TZ: zone.zone }),
       ...(!options.show && { NO_COLOR: '1', FORCE_COLOR: '0' }),
     }
+    // inside another test, Node would not start this one
+    delete env.NODE_TEST_CONTEXT
     // the programs of the project, as npm does it
     const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH') ?? 'PATH'
     env[key] = path.join(this.cwd, 'node_modules', '.bin') + path.delimiter + env[key]
@@ -75,9 +81,12 @@ export class Lab {
       child.on('close', code => {
         clearTimeout(timer)
         this.running.delete(child)
-        const events = read(log)
+        const all = read(log)
+        const events = all.filter(e => e.nth)
+        const crash = all.find(e => e.op === 'error')?.what?.split('\n')[0]
+        const memory = all.reduce((sum, e) => sum + (e.op === 'memory' ? Number(e.what) : 0), 0)
         fs.rmSync(log, { recursive: true, force: true, maxRetries: 3 })
-        done({ ok: code === 0 && !hung, hung, output: stripVTControlCharacters(output), events, ms: performance.now() - start })
+        done({ ok: code === 0 && !hung, hung, output: stripVTControlCharacters(output), events, crash, memory, ms: performance.now() - start })
       })
     })
   }
@@ -160,13 +169,12 @@ export function failure(run: Run): { message: string; kind: string } {
     const [a, b] = lines.slice(block + 1, block + 5).map(l => l.trim()).filter(Boolean)
     lines[block] = `error: ${a}${a.endsWith(':') && b ? ` ${b}` : ''}`
   }
-  const crash = run.events.find(e => e.op === 'error')?.what?.split('\n')[0]
   const found =
     lines.find(l => /^\s*(?:error: |\[?(?:\w*Error|AssertionError)\b[^:]*\]?: )/.test(l) && !/Command failed|test failed$/.test(l)) ??
     lines.find(l => /(?:Error|error|Exception)\b.*: \S/.test(l)) ??
     lines.find(l => /^\s*(?:✖|●|×|not ok|\d+\) )/.test(l)) ??
     lines.find(l => l.trim())
-  const message = run.hung ? (crash ? `${crash} (and then the test never ended)` : 'The test never ended.') : (found ?? crash ?? 'It failed without a message.').trim().replace(/^error: ['"|]?-?|['"]$/g, '')
+  const message = run.hung ? (run.crash ? `${run.crash} (and then the test never ended)` : 'The test never ended.') : (found ?? run.crash ?? 'It failed without a message.').trim().replace(/^error: ['"|]?-?|['"]$/g, '')
   const kind = message.replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*/g, '<path>').replace(/0x[\da-f]+|\d+(?:\.\d+)?/gi, '#').slice(0, 160)
   return { message, kind }
 }
