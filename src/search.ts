@@ -37,6 +37,8 @@ export interface Finding {
   zone?: string
   numbers?: Numbers
   message: string
+  /** Where the test noticed it. */
+  at?: string
   kind: string
   /** The same message was seen without any change. */
   seen: boolean
@@ -108,6 +110,7 @@ export class Search {
       this.normal.push(...alone)
     }
 
+    lab.limit = Math.min(60_000, 2 * Math.max(...this.normal.filter(r => r.ok).map(r => r.ms)) + 1500)
     this.until = performance.now() + options.time * 1000
     const failing = await this.disturb()
     findings.push(...(await this.explain(failing)))
@@ -137,8 +140,8 @@ export class Search {
   }
 
   base(run: Run) {
-    const { message, kind } = failure(run)
-    return { message, kind, seen: this.normal.some(r => !r.ok && failure(r).kind === kind), passes: this.normal.find(r => r.ok)!.events }
+    const { message, kind, at } = failure(run)
+    return { message, kind, at, seen: this.normal.some(r => !r.ok && failure(r).kind === kind), passes: this.normal.find(r => r.ok)!.events }
   }
 
   get timeLeft() {

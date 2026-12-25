@@ -27,7 +27,7 @@ export class Lab {
   readonly folder = fs.mkdtempSync(path.join(os.tmpdir(), 'whyflaky-'))
   runs = 0
   jobs = 1
-  /** A run that takes longer than this is stopped. */
+  /** A run without changes that takes longer than this is stopped. */
   limit = 60_000
   private running = new Set<ChildProcess>()
   private command: [string, string[], boolean]
@@ -73,10 +73,12 @@ export class Lab {
       }
       child.stdout?.on('data', add)
       child.stderr?.on('data', add)
+      // slower operations need more time, up to three seconds together
+      const extra = changes.reduce((ms, c) => ms + ('ms' in c ? Math.min(c.ms * 10, 3000) : c.do === 'timers' ? this.limit * (c.times - 1) : 0), 0)
       const timer = setTimeout(() => {
         hung = true
         stop(child)
-      }, this.limit)
+      }, this.limit + Math.min(extra, 30_000))
       child.on('error', fail)
       child.on('close', code => {
         clearTimeout(timer)
@@ -160,8 +162,8 @@ function resolve([name, ...args]: string[], cwd: string): [string, string[], boo
   return [name, args, false]
 }
 
-/** The first message of a failure, and the same without numbers, so that failures can be compared. */
-export function failure(run: Run): { message: string; kind: string } {
+/** The first message of a failure, the same without numbers, so that failures can be compared, and where it was. */
+export function failure(run: Run): { message: string; kind: string; at?: string } {
   const lines = run.output.split('\n').map(l => l.replace(/\s+$/, ''))
   // a message over several lines, the way TAP writes it
   const block = lines.findIndex(l => /^\s*error: [|>]-?$/.test(l) && lines[lines.indexOf(l) + 1]?.trim())
@@ -176,7 +178,10 @@ export function failure(run: Run): { message: string; kind: string } {
     lines.find(l => l.trim())
   const message = run.hung ? (run.crash ? `${run.crash} (and then the test never ended)` : 'The test never ended.') : (found ?? run.crash ?? 'It failed without a message.').trim().replace(/^error: ['"|]?-?|['"]$/g, '')
   const kind = message.replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*/g, '<path>').replace(/0x[\da-f]+|\d+(?:\.\d+)?/gi, '#').slice(0, 160)
-  return { message, kind }
+  // the first line of the project in a stack trace
+  const at = lines.map(l => /(?:\(|at |^\s+)((?:file:\/\/\/?)?(?:[A-Za-z]:[\\/]|\/|[\w.-]+[\\/])[^():]*:\d+):\d+\)?$/.exec(l)?.[1])
+    .find(p => p && !/node_modules|node:internal/.test(p))
+  return { message, kind, at }
 }
 
 /** The test runner lost its patience. That says little about the reason. */

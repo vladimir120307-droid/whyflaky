@@ -38,6 +38,11 @@ function code(place: string, cwd: string): string | undefined {
   }
 }
 
+const short = (file: string, cwd: string) => {
+  const full = file.replace(/^file:\/\/\/?(?=[A-Za-z]:|\/)/, '')
+  return (path.isAbsolute(full) ? path.relative(cwd, full) : full).replaceAll('\\', '/')
+}
+
 const of = (c: Count) => `${c.failed} of ${c.runs}`
 const share = (x: number) => (x >= 0.1 ? `${Math.round(x * 100)}%` : x >= 0.001 ? `${+(x * 100).toPrecision(1)}%` : 'less than 0.1%')
 
@@ -157,6 +162,7 @@ export function report(result: Result, cwd: string, color: boolean): string {
       lines.push(`    ${red('fails')}   ${names[0]}  ${b[0]}`, `            ${dim(names[1])}  ${dim(b[1])}`, '')
     }
     lines.push(`    ${red(f.message.slice(0, 200))}`)
+    if (f.at) lines.push(`    ${dim(`at ${short(f.at, cwd)}`)}`)
     if (f.seen) lines.push(`    ${dim('The same message came up without any change.')}`)
     const { proof } = f
     lines.push('', `    Proof: ${of(proof.with)} runs fail like this, ${of(proof.without)} without it${proof.restored ? `, ${of(proof.restored)} if the other one waits too` : ''}.`, '')
