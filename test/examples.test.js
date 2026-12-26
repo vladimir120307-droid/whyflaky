@@ -15,7 +15,8 @@ async function look(name, time = 60) {
     const [finding] = result.findings
     assert.ok(finding, 'nothing found')
     const { with: broken } = finding.proof
-    assert.ok(broken.failed >= broken.runs - 1, `only ${broken.failed} of ${broken.runs} runs fail`)
+    // of the runs that want the same port, one can have it
+    assert.ok(broken.failed >= (finding.reason === 'together' ? 2 : broken.runs - 1), `only ${broken.failed} of ${broken.runs} runs fail`)
     assert.ok(finding.proof.without.failed <= 1)
     // the report must not break either
     assert.ok(report(result, root, false).includes(story(finding)))

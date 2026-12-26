@@ -323,16 +323,16 @@ export class Search {
     const [c] = found.changes
     if (found.changes.length > 1 || !('ms' in c)) return this.prove(found)
     const fails = (r?: Run) => !!r && !r.ok
-    const least = c.ms
-    let change = c as Single & { ms: number }
     // a bit more than just enough, so that it does not depend on luck
-    for (const ms of [least * 1.3 + 15, least * 2 + 40, least * 3 + 100].map(Math.ceil)) {
-      change = { ...change, ms }
-      if ((await this.lab.all([1, 2, 3, 4].map(() => [change]))).every(fails)) break
+    const margins = [c.ms * 1.3 + 15, c.ms * 2 + 40, c.ms * 3 + 100].map(Math.ceil)
+    for (;;) {
+      const change = { ...(c as Single), ms: margins.shift()! } as Single & { ms: number }
+      if (margins.length && !(await this.lab.all([1, 2, 3, 4].map(() => [change]))).every(fails)) continue
+      found.changes = [change]
+      if (change.do !== 'busy') found.rival ??= await this.rival(found, change, change.nth ?? 1)
+      const proven = await this.prove(found)
+      if (!margins.length || proven.proof.with.failed >= proven.proof.with.runs * 0.9) return proven
     }
-    found.changes = [change]
-    if (change.do !== 'busy') found.rival = await this.rival(found, change, change.nth ?? 1)
-    return this.prove(found)
   }
 
   /** The same failure again? A test that never fails on its own fails because of the change, whatever it says. */

@@ -52,6 +52,8 @@ export async function findNumbers(search: Search): Promise<Finding[]> {
   const grid = Array.from({ length: 40 }, (_, i) => (i + 0.3819) / 40)
   const hits = await probe(grid)
   const some = hits.filter(Boolean).length
+  // then it is not the number but that it comes twice, and that does not happen
+  if (some === grid.length) return []
   // every seed was one try more, if the number is drawn only once
   const once = drawn(runs[good]!).filter(d => d.op === op).length === 1
   const numbers: Numbers = { example: value, share: once ? (some + failed) / (grid.length + seeds.length) : some / grid.length }
