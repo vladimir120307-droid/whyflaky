@@ -22,6 +22,7 @@ export function name(op: string, what?: string): string {
     case 'connection': return 'the connection to the server'
     case 'file': return path.relative(process.cwd(), what!).replaceAll('\\', '/')
     case 'child process': return `the program${of}`
+    case 'clock': return 'the clock is read'
     case 'http.get': case 'http.request': case 'https.get': case 'https.request': return `the answer to${of}`
     default: return /^fs\./.test(kind) && of ? `${kind} of${of}` : kind + of
   }

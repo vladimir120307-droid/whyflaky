@@ -71,6 +71,13 @@ test('a random number that is too short', async () => {
   assert.ok(f.numbers.example.toString(36).slice(2, 12).length < 10)
 })
 
+test('a limit for the time', async () => {
+  const f = await look('time-limit')
+  assert.equal(f.reason, 'busy')
+  assert.match(f.op, /^clock examples\/time-limit\.test\.js:(9|10):\d+$/)
+  assert.ok(f.needs > 20 && f.needs < 60, `needs ${f.needs}`)
+})
+
 test('a busy computer', async () => {
   const f = await look('busy-computer')
   assert.equal(f.reason, 'busy')

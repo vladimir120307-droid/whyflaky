@@ -542,10 +542,11 @@ const next = random && numbers(random.seed)
 function changeRealm(realm: Any) {
   if (date || plan.values) {
     const Real = realm.Date
+    const now = Real.now
     const read = () => {
       const op = begin('Date', undefined, place(true))
       if (op) finish(op, () => {})
-      return Real.now() + (date && (!date.op || date.op === op?.op) ? date.shift : 0)
+      return now() + (date && (!date.op || date.op === op?.op) ? date.shift : 0)
     }
     const Changed: Any = new Proxy(Real, {
       construct: (target, args, type): Any => Reflect.construct(target, args.length ? args : [read()], type === Changed ? target : type),
@@ -569,13 +570,34 @@ function changeRealm(realm: Any) {
   }
 }
 
+/** Code that measures time also notices when the computer was busy in between. */
+let looks = 0
+function readsClock(object: Any, name: string) {
+  replace(object, name, original => function (this: Any, ...args) {
+    // finding out who asks takes a moment, and some programs ask all the time
+    if (looks < 2000) {
+      const at = place(true)
+      const op = at && !at.startsWith('node_modules/') ? begin('clock', undefined, at) : undefined
+      looks += op ? 10 : 1
+      if (op) finish(op, () => {})
+    }
+    return original.apply(this, args)
+  })
+}
+
 function installValues() {
-  if (!date && !next && !plan.values) return
-  changeRealm(globalThis)
+  const change = (realm: Any) => {
+    changeRealm(realm)
+    if (!date && !plan.values) readsClock(realm.Date, 'now')
+  }
+  change(globalThis)
+  readsClock(performance, 'now')
+  readsClock(process, 'hrtime')
+  readsClock(process.hrtime, 'bigint')
   // Jest gives every test file a world of its own
   replace(vm, 'createContext', original => function (this: Any, ...args) {
     const context = original.apply(this, args)
-    changeRealm(vm.runInContext('this', context))
+    change(vm.runInContext('this', context))
     return context
   })
   const bytes = (n: number) => Uint8Array.from({ length: n }, () => Math.floor(next!() * 256))

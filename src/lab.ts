@@ -178,7 +178,8 @@ function resolve([name, ...args]: string[], cwd: string): [string, string[], boo
 
 /** The first message of a failure, the same without numbers, so that failures can be compared, and where it was. */
 export function failure(run: Run): { message: string; kind: string; at?: string } {
-  const lines = run.output.split('\n').map(l => l.replace(/\s+$/, ''))
+  // what went well says nothing
+  const lines = run.output.split('\n').map(l => l.replace(/\s+$/, '')).filter(l => !/^\s*(?:ok \d|[✔✓√])/.test(l))
   // a message over several lines, the way TAP writes it
   const block = lines.findIndex(l => /^\s*error: [|>]-?$/.test(l))
   if (block >= 0) {
@@ -202,7 +203,7 @@ export function failure(run: Run): { message: string; kind: string; at?: string 
     lines.find(l => /(?:Error|error|Exception)\b.*: \S/.test(l)) ??
     ava(lines) ??
     lines.find(l => /^\s*(?:✖|●|×|not ok|\d+\) )/.test(l)) ??
-    lines.find(l => l.trim() && !/^\s*(?:[✔✓ℹ#>─]|ok |TAP version)/.test(l))
+    lines.find(l => l.trim() && !/^\s*(?:[ℹ#>─]|TAP version)/.test(l))
   const message = run.hung ? (run.crash ? `${run.crash} (and then the test never ended)` : 'The test never ended.') : plain((found ?? run.crash ?? 'It failed without a message.').trim())
   const kind = message.replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*/g, '<path>').replace(/0x[\da-f]+|\d+(?:\.\d+)?/gi, '#').slice(0, 160)
   // the first line of the project in a stack trace

@@ -54,7 +54,7 @@ Every change is something that also happens on its own, so every failure it find
 | --- | --- | --- |
 | A file, a request, a name lookup, a program or a worker takes longer | slow disk, slow network | [slow-disk](examples/slow-disk.test.js), [two-answers](examples/two-answers.test.js) |
 | Data arrives in two pieces | every network | [two-pieces](examples/two-pieces.test.js) |
-| The computer is busy just before something is handled | a full CI machine | [busy-computer](examples/busy-computer.test.js) |
+| The computer is busy just before something is handled or the clock is read | a full CI machine | [busy-computer](examples/busy-computer.test.js), [time-limit](examples/time-limit.test.js) |
 | Several runs at once | parallel tests | [same-port](examples/same-port.test.js) |
 | A folder is listed in another order | another file system | [file-order](examples/file-order.test.js) |
 | Another day, another hour, another time zone | the end of a month, New Year, a colleague abroad | [month-end](examples/month-end.test.js) |

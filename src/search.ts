@@ -71,6 +71,8 @@ export interface Options {
 
 export const kindOf = (op: string) => op.replace(/ (?:\S+:\d+:\d+)(?: < .*)?$/, '')
 export const placesOf = (op: string) => op.slice(kindOf(op).length + 1).split(' < ')
+/** Asking what time it is takes no time, but the time before it can be long. */
+const isClock = (op: string) => op.startsWith('clock ')
 /** Steps inside Node. Your own call says more. */
 const isInner = (op: string) => /^(data|connect|connection|upgrade|request|dns\.\w+|file\.\w+|worker \w+) /.test(op)
 /** Started by a package, without any line of yours. */
@@ -180,7 +182,7 @@ export class Search {
     const share = (op: string, ms: number) => Math.max(2, Math.round(Math.min(ms, 3000 / ops.get(op)!)))
     // your own code first, then the packages
     const names = [...ops.keys()].sort((a, b) => Number(isForeign(a)) - Number(isForeign(b)))
-    const work = names.filter(op => !isTimer(op))
+    const work = names.filter(op => !isTimer(op) && !isClock(op))
     const plans: Change[][] = [[{ do: 'early' }], [{ do: 'timers', times: 4 }]]
     if (work.some(op => op.startsWith('fs.readdir '))) for (const seed of [0, 1, 2]) plans.push([{ do: 'list', seed }])
     for (const ms of [300, 40]) {
@@ -215,24 +217,27 @@ export class Search {
     const findings: Finding[] = []
     for (const [kind, list] of order.slice(0, 4)) {
       if (findings.length && this.hurry) break
-      // every operation once, with the smallest delay that was enough
-      const ops = new Map<string, { changes: Change[]; run: Run }>()
-      for (const f of list.sort((a, b) => size(a.changes) - size(b.changes))) {
-        const [c] = f.changes
-        const key = f.changes.length > 1 ? 'several' : 'op' in c ? `${c.do === 'answer' ? 'late' : c.do} ${c.op}` : c.do
-        if (!ops.has(key)) ops.set(key, f)
+      // every operation once, with the smallest delay that was enough, and larger ones in case that was luck
+      const ops = Map.groupBy(list.sort((a, b) => size(a.changes) - size(b.changes)), ({ changes: [c, ...more] }) =>
+        more.length ? 'several' : 'op' in c ? `${c.do === 'answer' ? 'late' : c.do} ${c.op}` : c.do)
+      const measure = async (tries: { changes: Change[]; run: Run }[]) => {
+        for (const f of tries.slice(0, 3)) {
+          const found = await this.measure(f.changes, f.run)
+          if (found) return found
+        }
+        return undefined
       }
       const slow = [...ops.entries()].filter(([k]) => /^(late|busy) /.test(k)).map(([, f]) => f)
       const other = [...ops.entries()].filter(([k]) => !/^(late|busy|split) |^several$/.test(k)).map(([, f]) => f)
       const rest = [...ops.entries()].filter(([k]) => /^(split |several$)/.test(k)).map(([, f]) => f)
       // the same cause with another message
-      const [first] = slow[0]?.changes ?? []
+      const [first] = slow[0]?.[0].changes ?? []
       if (first && 'op' in first && findings.some(f => f.op === first.op)) continue
       const measured: Finding[] = []
       for (const f of slow) {
         if (measured.length === 3 || (measured.length && this.hurry)) break
         this.options.say(`Looking for the smallest cause of "${kind.slice(0, 40)}"`)
-        const found = await this.measure(f.changes, f.run)
+        const found = await measure(f)
         if (found) measured.push(found)
       }
       let explained = false
@@ -245,7 +250,7 @@ export class Search {
       }
       // data in pieces and several delays at once only matter if one delay does not explain it
       for (const f of [...other, ...(explained ? [] : rest)]) {
-        const found = await this.measure(f.changes, f.run)
+        const found = await measure(f)
         if (found) {
           const proven = await this.complete(found)
           if (convincing(proven.proof)) {
@@ -352,10 +357,10 @@ export class Search {
       return new Map(events.flatMap(e => [[`${id(e)} start`, e.start - zero], [`${id(e)} end`, (e.end ?? Infinity) - zero]] as [string, number][]))
     }
     const [pass, fail] = [points(found.passes), points(found.fails)]
-    const slow = found.passes.filter(e => fail.has(`${id(e)} end`)).map(e => `${id(e)} end`)
+    const slow = found.passes.filter(e => fail.has(`${id(e)} end`) && !isClock(e.op)).map(e => `${id(e)} end`)
     const rivals: (Rival & { gap: number })[] = []
     for (const e of found.fails) {
-      if ((e.op === change.op && e.nth === nth) || !pass.has(`${id(e)} start`)) continue
+      if ((e.op === change.op && e.nth === nth) || !pass.has(`${id(e)} start`) || isClock(e.op)) continue
       for (const point of ['start', 'end'] as const) {
         const me = `${id(e)} ${point}`
         // the narrowest escape
