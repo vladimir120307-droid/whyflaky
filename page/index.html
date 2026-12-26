@@ -56,7 +56,26 @@ Usually it takes 4 ms. Then <b>the timer of 50 ms goes off first</b>.
   </div>
 </section>
 
-<!-- BOARD -->
+<section id="board">
+  <div class="wide">
+    <h2>12 of 20</h2>
+    <p>Twenty tests of well-known projects that their authors called flaky and repaired later. whyflaky got the version before the repair and 60 seconds for each. In 12 of them it names what the authors changed in the end, in 3 it found something else, and in 5 nothing.</p>
+    <table>
+      <thead><tr><th>Test</th><th>whyflaky: it fails when</th><th>What the authors did</th></tr></thead>
+      <tbody>
+        <tr><td>luxon<small>toRelativeCalendar</small></td><td>It is the last day of a month.</td><td><a href="https://github.com/moment/luxon/commit/918cecdd2">Another answer for that day</a></td></tr>
+        <tr><td>mocha<small>--exit</small></td><td>It runs several times at once. All of them want port 55554.</td><td><a href="https://github.com/mochajs/mocha/commit/430901f69">Any free port</a></td></tr>
+        <tr><td>undici<small>deduplicate</small></td><td>A request arrives 11 ms later. Then sleep(20) is over first.</td><td><a href="https://github.com/nodejs/undici/commit/688748ac2">No more sleep(20)</a></td></tr>
+        <tr><td>fastify<small>async hooks</small></td><td>An answer comes after the end of the test.</td><td><a href="https://github.com/fastify/fastify/commit/750976cc4">Waits for all six steps</a></td></tr>
+        <tr><td>fastify<small>close pipelining</small></td><td>A request arrives 0.6 ms later and another one is refused.</td><td><a href="https://github.com/fastify/fastify/commit/55c484150">Refused is fine, too</a></td></tr>
+        <tr><td>got<small>timeouts</small></td><td>The computer is busy for 71 ms.</td><td><a href="https://github.com/sindresorhus/got/commit/0863bcd5e">A larger margin</a></td></tr>
+        <tr><td>ky<small>total timeout</small></td><td>The computer is busy for 46 ms before the clock is read.</td><td><a href="https://github.com/sindresorhus/ky/commit/4ba8c15fe">No attempt is fine, too</a></td></tr>
+      </tbody>
+    </table>
+    <p class="more"><a href="https://github.com/vladimir120307-droid/whyflaky#does-it-find-real-bugs">All 20</a>, also those where it found nothing.</p>
+    <p class="again">Luxon repaired its test in June 2020. The repaired version still failed on one day of the year, and the second repair came in January 2025. Asked about the version of 2020, whyflaky answers after 82 seconds: <b>31 December, every year</b>.</p>
+  </div>
+</section>
 
 <section class="wide list">
   <div>

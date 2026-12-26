@@ -65,7 +65,32 @@ What Node promises stays that way. Data on one connection, for example, keeps it
 
 ## Does it find real bugs?
 
-<!-- REAL -->
+I took 20 tests that their authors had called flaky and repaired later, went back to the version before the repair, and gave `whyflaky` 60 seconds for each (Linux, Node 24, 28 threads). They come from the history of well-known projects; the few that I could not get to run are left out. In 12 of them it names what the authors changed in the end:
+
+| Test | What whyflaky says | What the authors did |
+| --- | --- | --- |
+| luxon, `toRelativeCalendar` | fails on the last day of a month | [another answer for that day](https://github.com/moment/luxon/commit/918cecdd2) |
+| mocha, `--exit` | fails when it runs several times at once, all of them want port 55554 | [any free port](https://github.com/mochajs/mocha/commit/430901f69) |
+| undici, deduplicate | a request arrives 11 ms later, then `await sleep(20)` is over first | [replaced the `sleep(20)`](https://github.com/nodejs/undici/commit/688748ac2) |
+| fastify, async hooks | an answer comes after the end of the test, 19 of 21 assertions | [waits for all six steps](https://github.com/fastify/fastify/commit/750976cc4) |
+| fastify, trust proxy | the last request overtakes the others, 21 of 31 assertions | [waits for all three](https://github.com/fastify/fastify/commit/f2b4f16d5) |
+| fastify, `onListen` | looking up `localhost` takes longer than 47 ms | [removed the limit of 50 ms](https://github.com/fastify/fastify/commit/6c8e09550) |
+| fastify, pipelining | a request arrives 0.6 ms later and another one gets ECONNREFUSED | [accepts ECONNREFUSED](https://github.com/fastify/fastify/commit/55c484150) |
+| got, timeouts | the computer is busy for 71 ms before the timer of 500 ms | [a larger margin](https://github.com/sindresorhus/got/commit/0863bcd5e) |
+| ky, retries | the timer of 400 ms is slower, so there are fewer attempts | [asks for two attempts at least](https://github.com/sindresorhus/ky/commit/f37e82cda) |
+| ky, total timeout | the same with the timer of 200 ms | [a clock that the test controls](https://github.com/sindresorhus/ky/commit/1feef4d07) |
+| ky, hanging body | the computer is busy for 46 ms before the clock is read, no attempt is left | [allows no attempt](https://github.com/sindresorhus/ky/commit/4ba8c15fe) |
+| sonic-boom, `flushSync` | `fs.write` races with the reading of the file | [the first write waits](https://github.com/pinojs/sonic-boom/commit/fef0013bb) |
+
+In 3 it found another way to break the test or its neighbours ([undici](https://github.com/nodejs/undici/commit/6e042f7bd), [thread-stream](https://github.com/pinojs/thread-stream/commit/06e8abb15), [execa](https://github.com/sindresorhus/execa/commit/522654a66)), and in 5 nothing (undici [1](https://github.com/nodejs/undici/commit/2fb132cee), [2](https://github.com/nodejs/undici/commit/644516522), ws [1](https://github.com/websockets/ws/commit/726abc3d1), [2](https://github.com/websockets/ws/commit/fd3c64cbd), which fails only on Windows, and [pino](https://github.com/pinojs/pino/commit/e5f17ae4d)).
+
+The luxon test has a second half. It was repaired in June 2020, and the repaired version still failed on one day of the year. The authors [repaired that](https://github.com/moment/luxon/commit/42a469997) in January 2025. `whyflaky` needs 82 seconds to say it about the version of 2020:
+
+```
+The test fails on 31 December, every year.
+
+    Expected: "next month" Received: "next year"
+```
 
 ## What it can't do
 

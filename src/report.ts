@@ -61,7 +61,10 @@ export function when(f: Finding): string {
   const { from, to, again } = f.days!
   if (!to) return `from ${DATE.format(from)} on`
   const more = f.days!.others.map(t => new Date(t)).filter(d => d.getTime() - from < 400 * 86_400_000).slice(0, 4)
-  const also = more.length ? `, and also on ${more.map(d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })).join(', ')}` : ''
+  const short = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
+  // the same day of the next year is no other day
+  const others = [...new Set(more.map(short))].filter(day => day !== short(new Date(from)))
+  const also = others.length ? `, and also on ${others.join(', ')}` : ''
   const [a, b] = [new Date(from), new Date(to)]
   const span = to - from
   const midnight = (d: Date) => d.getHours() === 0 && d.getMinutes() === 0

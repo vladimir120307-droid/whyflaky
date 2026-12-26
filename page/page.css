@@ -45,6 +45,10 @@ pre .bad { color: var(--red) }
 
 #board { background: #15160f; padding: 76px 0 84px }
 #board h2 { color: var(--yellow) }
+#board p { max-width: 44em }
+#board .more { font-size: 17px; margin-top: 22px }
+#board .again { font-size: 24px; line-height: 1.45; max-width: 34em; margin-top: 44px }
+#board b { color: var(--yellow); font-weight: 600 }
 table { width: 100%; border-collapse: collapse; margin-top: 34px }
 th { text-align: left; font-weight: 600; font-size: 16px; opacity: .7; padding: 0 24px 10px 0 }
 td { vertical-align: top; padding: 15px 24px 15px 0; border-top: 1px solid #45463b; font-size: 18px; line-height: 1.4 }
