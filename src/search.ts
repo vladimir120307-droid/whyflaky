@@ -105,15 +105,26 @@ export class Search {
     const room = Math.min(os.availableParallelism() / 2, (os.freemem() * 0.6) / Math.max(first.memory, 60e6), 12)
     lab.jobs = Math.max(1, Math.floor(options.jobs ?? room))
     const findings: Finding[] = []
-    this.normal.push(...present(await lab.all(Array.from({ length: Math.max(lab.jobs, 6) }, () => []))))
+    const crowd = async () => present(await lab.all(Array.from({ length: Math.max(lab.jobs, 6) }, () => [])))
+    const crowded = await crowd()
+    this.normal.push(...crowded)
     if (lab.jobs > 1 && this.normal.slice(1).some(r => !r.ok)) {
       const jobs = lab.jobs
       lab.jobs = 1
       const alone = present(await lab.all(Array.from({ length: 6 }, () => [])))
-      const together = this.normal.slice(1).filter(r => !r.ok)
-      if (alone.every(r => r.ok) && together.length > 1) findings.push(await this.together(together, jobs, alone))
-      else lab.jobs = Math.max(1, jobs >> 1)
       this.normal.push(...alone)
+      let together = crowded.filter(r => !r.ok)
+      if (alone.every(r => r.ok) && together.length === 1) {
+        // only once. That can be chance, or there were too few of them to meet more often
+        lab.jobs = Math.max(4, jobs * 2)
+        const more = await crowd()
+        this.normal.push(...more)
+        together = more.filter(r => !r.ok)
+      }
+      if (alone.every(r => r.ok) && together.length > 1) {
+        findings.push(await this.together(together, Math.max(lab.jobs, jobs), alone))
+        lab.jobs = 1
+      } else lab.jobs = Math.max(1, jobs >> 1)
     }
 
     lab.limit = Math.min(60_000, 2 * Math.max(...this.normal.filter(r => r.ok).map(r => r.ms)) + 1500)
@@ -356,27 +367,36 @@ export class Search {
       const zero = events[0]?.start ?? 0
       return new Map(events.flatMap(e => [[`${id(e)} start`, e.start - zero], [`${id(e)} end`, (e.end ?? Infinity) - zero]] as [string, number][]))
     }
-    const [pass, fail] = [points(found.passes), points(found.fails)]
-    const slow = found.passes.filter(e => fail.has(`${id(e)} end`) && !isClock(e.op)).map(e => `${id(e)} end`)
-    const rivals: (Rival & { gap: number })[] = []
-    for (const e of found.fails) {
-      if ((e.op === change.op && e.nth === nth) || !pass.has(`${id(e)} start`) || isClock(e.op)) continue
-      for (const point of ['start', 'end'] as const) {
-        const me = `${id(e)} ${point}`
-        // the narrowest escape
-        const gaps = slow.filter(o => o !== me && pass.get(o)! < pass.get(me)! && fail.get(o)! > fail.get(me)!).map(o => fail.get(o)! - fail.get(me)!)
-        if (gaps.length) rivals.push({ op: e.op, nth: e.nth, what: e.what, point, gap: Math.min(...gaps) })
+    const fail = points(found.fails)
+    const tried = new Set<string>()
+    // The run that only just passed shows the least. If it was too close, the two have changed places in it already:
+    // the file is there, but nobody has been told yet. Then a usual run has to do.
+    for (const passes of new Set([found.passes, this.typical.events])) {
+      const pass = points(passes)
+      const slow = passes.filter(e => fail.has(`${id(e)} end`) && !isClock(e.op)).map(e => `${id(e)} end`)
+      const rivals: (Rival & { gap: number })[] = []
+      for (const e of found.fails) {
+        if ((e.op === change.op && e.nth === nth) || !pass.has(`${id(e)} start`) || isClock(e.op) || tried.has(id(e))) continue
+        for (const point of ['start', 'end'] as const) {
+          const me = `${id(e)} ${point}`
+          // the narrowest escape
+          const gaps = slow.filter(o => o !== me && pass.get(o)! < pass.get(me)! && fail.get(o)! > fail.get(me)!).map(o => fail.get(o)! - fail.get(me)!)
+          if (gaps.length) rivals.push({ op: e.op, nth: e.nth, what: e.what, point, gap: Math.min(...gaps) })
+        }
       }
-    }
-    // two of a kind are the easiest to understand
-    const rank = (r: Rival) => (kindOf(r.op) === kindOf(change.op) && r.point === 'end' ? 0 : isTimer(r.op) ? 1 : isInner(r.op) ? 3 : 2)
-    rivals.sort((a, b) => rank(a) - rank(b) || a.gap - b.gap)
-    const tries = [...new Map(rivals.map(r => [id(r), r])).values()].slice(0, this.hurry ? 4 : 10)
-    const runs = await this.lab.all(tries.map(r => [change, { do: 'late', op: r.op, nth: r.nth, ms: change.ms * 2 } as Change]))
-    for (const [i, r] of tries.entries()) {
-      if (!runs[i]?.ok) continue
-      const more = await this.lab.all([1, 2, 3].map(() => [change, { do: 'late', op: r.op, nth: r.nth, ms: change.ms * 2 } as Change]))
-      if (more.every(m => m?.ok)) return { op: r.op, nth: r.nth, what: r.what, point: r.point }
+      // two of a kind are the easiest to understand
+      const rank = (r: Rival) => (kindOf(r.op) === kindOf(change.op) && r.point === 'end' ? 0 : isTimer(r.op) ? 1 : isInner(r.op) ? 3 : 2)
+      rivals.sort((a, b) => rank(a) - rank(b) || a.gap - b.gap)
+      const tries = [...new Map(rivals.map(r => [id(r), r])).values()].slice(0, this.hurry ? 4 : 10)
+      const runs = await this.lab.all(tries.map(r => [change, { do: 'late', op: r.op, nth: r.nth, ms: change.ms * 2 } as Change]))
+      for (const [i, r] of tries.entries()) {
+        tried.add(id(r))
+        if (!runs[i]?.ok) continue
+        const more = await this.lab.all([1, 2, 3].map(() => [change, { do: 'late', op: r.op, nth: r.nth, ms: change.ms * 2 } as Change]))
+        if (!more.every(m => m?.ok)) continue
+        found.passes = passes
+        return { op: r.op, nth: r.nth, what: r.what, point: r.point }
+      }
     }
     return undefined
   }
