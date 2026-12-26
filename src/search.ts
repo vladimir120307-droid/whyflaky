@@ -114,14 +114,17 @@ export class Search {
       const alone = present(await lab.all(Array.from({ length: 6 }, () => [])))
       this.normal.push(...alone)
       let together = crowded.filter(r => !r.ok)
+      let sure = together.length > 1
       if (alone.every(r => r.ok) && together.length === 1) {
-        // only once. That can be chance, or there were too few of them to meet more often
-        lab.jobs = Math.max(4, jobs * 2)
+        // Only once. Two at a time do not always meet, so look again with four. If they get in each other's way,
+        // many of them fail. If only a few do, the computer was busy.
+        lab.jobs = Math.max(4, jobs)
         const more = await crowd()
         this.normal.push(...more)
         together = more.filter(r => !r.ok)
+        sure = together.length * 3 >= more.length
       }
-      if (alone.every(r => r.ok) && together.length > 1) {
+      if (sure && alone.every(r => r.ok)) {
         findings.push(await this.together(together, Math.max(lab.jobs, jobs), alone))
         lab.jobs = 1
       } else lab.jobs = Math.max(1, jobs >> 1)
