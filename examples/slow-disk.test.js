@@ -22,3 +22,5 @@ test('saves the cart', async () => {
   const saved = JSON.parse(fs.readFileSync(path.join(folder, 'cart.json'), 'utf8'))
   assert.deepEqual(saved, ['apple'])
 })
+
+process.on('exit', () => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 }))

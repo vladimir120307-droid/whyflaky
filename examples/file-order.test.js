@@ -12,3 +12,5 @@ test('lists the pages', async () => {
   const pages = await fs.promises.readdir(folder)
   assert.deepEqual(pages.map(p => path.parse(p).name), ['about', 'home', 'shop'])
 })
+
+process.on('exit', () => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 }))

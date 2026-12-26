@@ -7,6 +7,7 @@ const path = require('node:path')
 const { Lab } = require('..')
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-'))
+process.on('exit', () => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 }))
 let number = 0
 
 /** Runs a small program with some changes and gives back what it printed as JSON, and the events. */
