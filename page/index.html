@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'">
+<title>whyflaky: finds out why a test fails only sometimes</title>
+<meta name="description" content="Finds the two things that race in a flaky Node.js test, and proves it.">
+<meta property="og:title" content="Your test is a race">
+<meta property="og:description" content="whyflaky finds out why a test fails only sometimes, and proves it.">
+<meta property="og:image" content="https://vladimir120307-droid.github.io/whyflaky/cover.jpg">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='5' fill='%23b4492f'/><path d='M0 10h32M0 22h32' stroke='%23f3ebe0' stroke-width='2'/><circle cx='21' cy='16' r='4' fill='%23f2c230'/></svg>">
+<link rel="stylesheet" href="page.css">
+<script type="module" src="page.js"></script>
+
+<div id="track">
+  <h1 class="hidden">whyflaky: your test is a race</h1>
+  <canvas id="ground"></canvas>
+  <canvas id="people"></canvas>
+  <div class="lane" id="disk">fs.writeFile('cart.json')</div>
+  <div class="lane" id="timer">await sleep(50)</div>
+</div>
+
+<section id="race" class="wide">
+  <div>
+    <label for="slider">The disk takes <span id="ms">0 ms</span> longer than usual.</label>
+    <div id="dots"></div>
+    <input type="range" id="slider" min="0" max="20" value="0">
+    <p class="quiet">Every position is one real run of <a href="https://github.com/vladimir120307-droid/whyflaky/blob/main/examples/slow-disk.test.js">this test</a>, recorded with Node <span id="node"></span>. <span id="times"></span></p>
+  </div>
+  <div aria-live="polite">
+    <div id="sign">&nbsp;</div>
+    <div id="why">&nbsp;</div>
+  </div>
+</section>
+
+<section class="say">
+  <div class="wide">
+    <div>
+      <h2>Who races whom?</h2>
+      <p>The test saves a file, waits 50 ms and reads it. Nearly always the disk wins.</p>
+      <p>On a busy day it loses, the test fails, and nobody can repeat it. whyflaky can. It slows down one thing at a time until the test fails, finds the smallest delay that is enough, and then proves it.</p>
+    </div>
+    <pre>$ whyflaky node --test examples/slow-disk.test.js
+
+The test fails when <b>fs.writeFile of cart.json takes longer than 44 ms</b>.
+Usually it takes 4 ms. Then <b>the timer of 50 ms goes off first</b>.
+
+    slow-disk.test.js:15  fs.writeFile(path.join(folder, 'cart.json'), …
+    slow-disk.test.js:21  await sleep(50)
+
+    <span class="bad">Unexpected end of JSON input</span>
+    at slow-disk.test.js:22
+
+    Proof: 10 of 10 runs fail like this, 0 of 10 without it,
+           0 of 10 if the other one waits too.</pre>
+  </div>
+</section>
