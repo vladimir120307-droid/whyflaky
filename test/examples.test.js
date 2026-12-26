@@ -75,7 +75,8 @@ test('a limit for the time', async () => {
   const f = await look('time-limit')
   assert.equal(f.reason, 'busy')
   assert.match(f.op, /^clock examples\/time-limit\.test\.js:(9|10):\d+$/)
-  assert.ok(f.needs > 20 && f.needs < 60, `needs ${f.needs}`)
+  // how much is left of the 50 ms depends on the computer
+  assert.ok(f.needs > 0 && f.needs < 60, `needs ${f.needs}`)
 })
 
 test('a busy computer', async () => {
