@@ -55,3 +55,41 @@ Usually it takes 4 ms. Then <b>the timer of 50 ms goes off first</b>.
            0 of 10 if the other one waits too.</pre>
   </div>
 </section>
+
+<!-- BOARD -->
+
+<section class="wide list">
+  <div>
+    <h2>What it tries</h2>
+    <dl>
+      <dt>Something takes longer</dt><dd>A file, a request, a name lookup, a program, a worker.</dd>
+      <dt>Data in two pieces</dt><dd>Networks cut messages wherever they like.</dd>
+      <dt>A busy computer</dt><dd>The way it is on a full CI machine.</dd>
+      <dt>Several runs at once</dt><dd>It names the port or the file that all of them want.</dd>
+      <dt>Another day, hour or time zone</dt><dd>The last day of a month, New Year, a colleague abroad.</dd>
+      <dt>Other random numbers</dt><dd>And folders listed in another order.</dd>
+    </dl>
+  </div>
+  <div>
+    <h2>What it can’t do</h2>
+    <dl>
+      <dt>Look into other programs</dt><dd>It can delay the answer of a database or a browser, but it does not see what happens inside.</dd>
+      <dt>Change the computer</dt><dd>Errors that come from another operating system, another version of Node or too little memory stay hidden.</dd>
+      <dt>Hurry</dt><dd>It needs a few hundred runs. If your test takes 5 seconds, that is several minutes.</dd>
+    </dl>
+  </div>
+  <div class="start">
+    <h2>Start</h2>
+    <pre>npm install --save-dev --allow-remote=all https://github.com/vladimir120307-droid/whyflaky/releases/latest/download/whyflaky.tgz
+
+npx whyflaky node --test test/cart.test.js
+npx whyflaky npx jest cart
+npx whyflaky npx vitest run cart
+npx whyflaky npx mocha test/cart.spec.js</pre>
+  </div>
+</section>
+
+<footer class="wide">
+  <a href="https://github.com/vladimir120307-droid/whyflaky">Source code and documentation</a>, MIT license. Node 22 or newer on Windows, Linux and macOS.
+</footer>
+</html>

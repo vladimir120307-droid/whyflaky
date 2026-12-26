@@ -54,10 +54,10 @@ td:last-child, th:last-child { padding-right: 0 }
 
 .list { padding-top: 84px; padding-bottom: 84px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 60px 72px }
 dl { margin: 0 }
-dt { font-weight: 600 }
+dt { font-weight: 600; font-size: 21px; opacity: .99 }
 dd { margin: 0 0 15px; opacity: .92 }
 .start { grid-column: 1 / -1 }
-.start pre { background: #1b2f1b; padding: 24px 28px; font-size: 16px; line-height: 1.75 }
+.start pre { background: #1b2f1b; padding: 24px 28px; font-size: 16px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere }
 footer { padding-bottom: 56px; font-size: 16px }
 
 @media (max-width: 860px) {
