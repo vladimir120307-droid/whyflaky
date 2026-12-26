@@ -182,8 +182,7 @@ export function failure(run: Run): { message: string; kind: string; at?: string 
   // a message over several lines, the way TAP writes it
   const block = lines.findIndex(l => /^\s*error: [|>]-?$/.test(l))
   if (block >= 0) {
-    const [a = '', b] = lines.slice(block + 1, block + 8).map(l => l.trim()).filter(Boolean)
-    lines[block] = `error: ${a}${a.endsWith(':') && b ? ` ${b}` : ''}`
+    lines[block] = `error: ${withValues(lines.slice(block + 1, block + 30))}`
   }
   // jest writes the name of the test first, and what it expected below
   const jest = lines.findIndex(l => /^\s*● /.test(l))
@@ -192,18 +191,37 @@ export function failure(run: Run): { message: string; kind: string; at?: string 
     const values = more.slice(0, 6).filter(l => /^(Expected|Received)\b.*: /.test(l)).map(l => l.replace(/: +/, ': '))
     if (what) lines[jest] = `error: ${[what, ...values].join(' ')}`
   }
+  // the list at the end of Node's own test runner: where, which test, and then what is wrong
+  const list = lines.findIndex(l => /^\s*✖ failing tests:/.test(l))
+  if (list >= 0) {
+    const what = withValues(lines.slice(list + 1).filter(l => !/^\s*(?:test at |✖ )/.test(l)))
+    if (what) lines.unshift(`error: ${what}`)
+  }
   const found =
     lines.find(l => /^\s*(?:error: |\[?(?:\w*Error|AssertionError)\b[^:]*\]?: )/.test(l) && !/Command failed|test failed$/.test(l)) ??
     lines.find(l => /(?:Error|error|Exception)\b.*: \S/.test(l)) ??
     ava(lines) ??
     lines.find(l => /^\s*(?:✖|●|×|not ok|\d+\) )/.test(l)) ??
-    lines.find(l => l.trim())
+    lines.find(l => l.trim() && !/^\s*(?:[✔✓ℹ#>─]|ok |TAP version)/.test(l))
   const message = run.hung ? (run.crash ? `${run.crash} (and then the test never ended)` : 'The test never ended.') : plain((found ?? run.crash ?? 'It failed without a message.').trim())
   const kind = message.replace(/(?:[A-Za-z]:)?[\\/][^\s'"]*/g, '<path>').replace(/0x[\da-f]+|\d+(?:\.\d+)?/gi, '#').slice(0, 160)
   // the first line of the project in a stack trace
   const at = lines.map(l => /(?:\(|at |› |^\s+)((?:file:\/\/\/?)?(?:[A-Za-z]:[\\/]|\/|[\w.-]+[\\/])[^():]*:\d+):\d+\)?$/.exec(l)?.[1])
     .find(p => p && !/node_modules|node:internal/.test(p) && !slashes(p).includes(slashes(__dirname)))
   return { message, kind, at }
+}
+
+/** The first line, and if it ends with a colon ("Expected values to be strictly equal:") the values below it. */
+function withValues(lines: string[]): string {
+  const [what = '', ...more] = lines.map(l => l.trim()).filter(Boolean)
+  if (!what.endsWith(':')) return what
+  const end = more.findIndex(l => /^(?:at |code: |name: )/.test(l))
+  const values = more.slice(0, end < 0 ? undefined : end)
+  if (!/^\+ actual - expected/.test(values[0])) return values[0] ? `${what} ${values[0]}` : what
+  // two values one below the other, or a long list with the differences somewhere inside
+  const got = values.slice(1).find(l => /^\+ /.test(l))?.slice(2)
+  const wanted = values.find(l => /^- /.test(l))?.slice(2)
+  return got && wanted && /^\S/.test(got) && /^\S/.test(wanted) ? `${what} got ${got}, expected ${wanted}` : what.slice(0, -1)
 }
 
 /** ava writes the name of the test, a piece of the code, and only then what is wrong. */
@@ -218,7 +236,7 @@ function ava(lines: string[]): string | undefined {
 /** TAP puts messages into quotes and doubles the backslashes. */
 function plain(message: string): string {
   const [, quote, text] = /^error: (['"])(.*)\1$/.exec(message) ?? []
-  return quote ? text.replaceAll('\\\\', '\\') : message.replace(/^error: (?:\|-?)?/, '')
+  return quote ? text.replaceAll('\\\\', '\\') : message.replace(/^error: (?:\|-?)?/, '').replace(/^AssertionError \[ERR_ASSERTION\]: /, '')
 }
 
 /** The test runner lost its patience. That says little about the reason. */
