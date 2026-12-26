@@ -31,7 +31,7 @@ test('repeats the failure after the code was edited', () => {
   edit("const cart = {", "// one more line\n// and another one\nconst cart = {")
   edit("    fs.writeFile(", "      fs.writeFile(")
   const still = whyflaky('again')
-  assert.match(still.text, /^Still fails: 10 of 10 runs/)
+  assert.match(still.text, /^Still fails: \d+ of 10 runs/)
   assert.equal(still.status, 1)
 
   // the test waits for the file

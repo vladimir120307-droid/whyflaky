@@ -84,7 +84,7 @@ I took 20 tests that their authors had called flaky and repaired later, went bac
 
 In 3 it found another way to break the test or its neighbours ([undici](https://github.com/nodejs/undici/commit/6e042f7bd), [thread-stream](https://github.com/pinojs/thread-stream/commit/06e8abb15), [execa](https://github.com/sindresorhus/execa/commit/522654a66)), and in 5 nothing (undici [1](https://github.com/nodejs/undici/commit/2fb132cee), [2](https://github.com/nodejs/undici/commit/644516522), ws [1](https://github.com/websockets/ws/commit/726abc3d1), [2](https://github.com/websockets/ws/commit/fd3c64cbd), which fails only on Windows, and [pino](https://github.com/pinojs/pino/commit/e5f17ae4d)).
 
-The luxon test has a second half. It was repaired in June 2020, and the repaired version still failed on one day of the year. The authors [repaired that](https://github.com/moment/luxon/commit/42a469997) in January 2025. `whyflaky` needs 82 seconds to say it about the version of 2020:
+The luxon test has a second half. It was repaired in June 2020, and the repaired version still failed on one day of the year. The authors [repaired that](https://github.com/moment/luxon/commit/42a469997) in January 2025. Asked about the version of 2020, `whyflaky` says after a minute and a half:
 
 ```
 The test fails on 31 December, every year.
